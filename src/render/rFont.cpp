@@ -39,7 +39,10 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "rTexture.h"
 #include "rFontSTB.h"
 #include "rGL.h"
+#include "rShader.h"
 #include "rSpriteBatch.h"
+#include <glm/glm.hpp>
+#include <glm/gtc/type_ptr.hpp>
 
 static size_t my_strnlen(char const * c, size_t i) {
     char const *begin = c;
@@ -51,6 +54,27 @@ static size_t my_strnlen(char const * c, size_t i) {
 
 int sr_fontType = sr_fontTexture;
 static tConfItem< int > sr_fontTypeConf( "FONT_TYPE", sr_fontType, &sr_ReloadFont);
+
+// MSDF font configuration
+// Mode: 0=Legacy, 1=SDF, 2=MSDF, 3=MTSDF
+int sr_fontMSDFMode = 0;
+static tConfItem< int > sr_fontMSDFModeConf( "FONT_MSDF_MODE", sr_fontMSDFMode, &sr_ReloadFont);
+
+// SDF distance range in pixels
+float sr_fontMSDFRange = 4.0f;
+static tConfItem< float > sr_fontMSDFRangeConf( "FONT_MSDF_RANGE", sr_fontMSDFRange, &sr_ReloadFont);
+
+// MSDF glyph size in atlas (quality vs memory tradeoff)
+int sr_fontMSDFGlyphSize = 48;
+static tConfItem< int > sr_fontMSDFGlyphSizeConf( "FONT_MSDF_SIZE", sr_fontMSDFGlyphSize, &sr_ReloadFont);
+
+// Debug: show font atlas texture
+int sr_showFontAtlas = 0;
+static tConfItem< int > sr_showFontAtlasConf( "SHOW_FONT_ATLAS", sr_showFontAtlas);
+
+// Screen pixel range multiplier for debugging SDF sharpness
+float sr_fontSDFPxRangeMult = 1.0f;
+static tConfItem< float > sr_fontSDFPxRangeMultConf( "FONT_SDF_PXRANGE_MULT", sr_fontSDFPxRangeMult);
 
 bool restrictLineHeight( float const &newValue )
 {
@@ -198,6 +222,122 @@ rFontContainer sr_Font;
 
 void sr_ReloadFont(void) {
     sr_Font.clear();
+}
+
+// Debug: render font atlas texture as overlay
+extern int sr_showFontAtlas;
+
+void sr_RenderFontAtlas(void)
+{
+    if (!sr_showFontAtlas)
+        return;
+
+    // Get the first font from the container (any size will do)
+    rIFont* font = nullptr;
+    for (auto& pair : sr_Font)
+    {
+        font = pair.second.get();
+        break;
+    }
+    if (!font)
+        return;
+
+    rFontSTB* stbFont = dynamic_cast<rFontSTB*>(font);
+    if (!stbFont)
+        return;
+
+    unsigned int texId = stbFont->GetTextureId();
+    if (texId == 0)
+        return;
+
+    // Use direct GL3 rendering for atlas debug display
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_BLEND);  // No blending - show raw texture
+
+    // Use the uber shader with texture enabled
+    rShader* shader = rShaderManager::Instance().Get(rShaderManager::SHADER_UBER);
+    if (!shader || !shader->IsValid())
+        return;
+
+    shader->Use();
+    shader->SetUniform("uUseLighting", 0);
+    shader->SetUniform("uUseTexture", 1);
+    shader->SetUniform("uUseVertexColor", 1);
+    shader->SetUniform("uAlphaTest", 0);
+
+    // Identity MVP (render in clip space: -1 to 1)
+    glm::mat4 identity(1.0f);
+    shader->SetUniformMatrix4("uMVP", glm::value_ptr(identity));
+    shader->SetUniformMatrix4("uTexMatrix", glm::value_ptr(identity));
+
+    // Bind atlas texture
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, texId);
+
+    // Override swizzle to show raw texture colors
+    FontMode mode = stbFont->GetFontMode();
+    if (mode == FontMode::SDF || mode == FontMode::LEGACY)
+    {
+        // Single channel: show as grayscale (R->RGB, 1->A)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_R, GL_RED);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_G, GL_RED);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_B, GL_RED);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_A, GL_ONE);
+    }
+    else
+    {
+        // MSDF/MTSDF: show actual colors
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_R, GL_RED);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_G, GL_GREEN);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_B, GL_BLUE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_A, GL_ONE);
+    }
+
+    shader->SetUniform("uTexture", 0);
+
+    // Draw atlas as a quad in bottom-left corner (50% of screen)
+    // Clip space coords: bottom-left corner = (-1, -1), use size of 1.0 in clip space (half screen)
+    float x0 = -1.0f, y0 = -1.0f;
+    float x1 = 0.0f, y1 = 0.0f;
+
+    // Vertex data: x, y, u, v, r, g, b, a
+    float vertices[] = {
+        // Triangle 1
+        x0, y0, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, 1.0f,
+        x1, y0, 1.0f, 0.0f, 1.0f, 1.0f, 1.0f, 1.0f,
+        x1, y1, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f,
+        // Triangle 2
+        x0, y0, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, 1.0f,
+        x1, y1, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f,
+        x0, y1, 0.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f,
+    };
+
+    GLuint vao, vbo;
+    glGenVertexArrays(1, &vao);
+    glGenBuffers(1, &vbo);
+
+    glBindVertexArray(vao);
+    glBindBuffer(GL_ARRAY_BUFFER, vbo);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(vertices), vertices, GL_STREAM_DRAW);
+
+    const int stride = 8 * sizeof(float);
+    // Position (location 0)
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, stride, (void*)0);
+    glEnableVertexAttribArray(0);
+    // Color (location 1)
+    glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, stride, (void*)(4 * sizeof(float)));
+    glEnableVertexAttribArray(1);
+    // TexCoord (location 2)
+    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, stride, (void*)(2 * sizeof(float)));
+    glEnableVertexAttribArray(2);
+
+    glDrawArrays(GL_TRIANGLES, 0, 6);
+
+    glBindVertexArray(0);
+    glDeleteBuffers(1, &vbo);
+    glDeleteVertexArrays(1, &vao);
+
+    glEnable(GL_DEPTH_TEST);
 }
 #endif
 

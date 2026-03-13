@@ -47,7 +47,9 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "tConfiguration.h"
 #include "tRecorder.h"
 #include "rTextureRenderTarget.h"
+#include "tBackgroundProcess.h"
 #include <memory>
+#include <vector>
 
 #ifndef DEDICATED
 // SDL3: Include via rSDL.h for proper header path
@@ -189,109 +191,102 @@ static bool png_screenshot=true;
 static tConfItem<bool> pns("PNG_SCREENSHOT",png_screenshot);
 #ifndef DEDICATED
 
-// Save screenshot as PNG using stb_image_write
-static void SDL_SavePNG(SDL_Surface *image, tString filename){
-    // stb_image_write expects rows from top to bottom, but OpenGL gives bottom to top
-    // So we need to flip the image vertically
-    int width = image->w;
-    int height = image->h;
-    int channels = AA_GetSurfaceBytesPerPixel(image);
+// Async screenshot saving - runs on background thread
+static void SaveScreenshotAsync(std::shared_ptr<std::vector<unsigned char>> pixels,
+                                 int width, int height, int channels,
+                                 tString baseName, bool usePng)
+{
+    // Find unused filename (done in background to avoid blocking)
+    int number = 0;
+    bool done = false;
+    while (!done)
+    {
+        tString fileName(baseName);
+        if (number)
+        {
+            fileName << '_' << number;
+        }
+        if (usePng)
+            fileName << ".png";
+        else
+            fileName << ".bmp";
 
-    // Create a flipped copy of the pixel data
-    unsigned char* flipped = (unsigned char*)malloc(width * height * channels);
-    if (!flipped) {
-        return;
+        // Test if file exists
+        std::ifstream s;
+        if (tDirectories::Screenshot().Open(s, fileName))
+        {
+            number++;
+            continue;
+        }
+
+        // Flip image vertically (OpenGL gives bottom-to-top, PNG expects top-to-bottom)
+        std::vector<unsigned char> flipped(width * height * channels);
+        for (int y = 0; y < height; y++)
+        {
+            memcpy(flipped.data() + y * width * channels,
+                   pixels->data() + (height - 1 - y) * width * channels,
+                   width * channels);
+        }
+
+        // Write file
+        tString fullPath = tDirectories::Screenshot().GetWritePath(fileName);
+        if (usePng)
+        {
+            stbi_write_png(fullPath.c_str(), width, height, channels,
+                           flipped.data(), width * channels);
+        }
+        else
+        {
+            // For BMP, create temporary SDL surface
+            SDL_Surface* temp = SDL_CreateSurface(width, height, SDL_PIXELFORMAT_RGB24);
+            if (temp)
+            {
+                memcpy(temp->pixels, flipped.data(), width * height * channels);
+                SDL_SaveBMP(temp, fullPath);
+                SDL_DestroySurface(temp);
+            }
+        }
+        done = true;
     }
-
-    unsigned char* src = (unsigned char*)image->pixels;
-    for (int y = 0; y < height; y++) {
-        memcpy(
-            flipped + y * width * channels,
-            src + (height - 1 - y) * image->pitch,
-            width * channels
-        );
-    }
-
-    // Write PNG file
-    stbi_write_png(filename.c_str(), width, height, channels, flipped, width * channels);
-
-    free(flipped);
 }
-#endif
 
 static void make_screenshot(){
-#ifndef DEDICATED
-    // duplicate count (if we already took a screenshot the same second/with the same name)
-    int number=0;
+    // Read pixels from OpenGL (must be on main thread)
+    int width = sr_screenWidth;
+    int height = sr_screenHeight;
+    int channels = SCREENSHOT_BYTES_PER_PIXEL;
 
-    SDL_Surface *image;
-    SDL_Surface *temp;
-    int idx;
-    // SDL3: Use SDL_CreateSurface with pixel format enum
-    image = SDL_CreateSurface(sr_screenWidth, sr_screenHeight, SDL_PIXELFORMAT_RGB24);
-    temp = SDL_CreateSurface(sr_screenWidth, sr_screenHeight, SDL_PIXELFORMAT_RGB24);
+    // Allocate pixel buffer
+    auto pixels = std::make_shared<std::vector<unsigned char>>(width * height * channels);
 
-    // make upside down screenshot (make sure it comes from the screen)
+    glReadPixels(0, 0, width, height, GL_RGB, GL_UNSIGNED_BYTE, pixels->data());
 
-    glReadPixels(0,0,sr_screenWidth, sr_screenHeight, GL_RGB,
-                 GL_UNSIGNED_BYTE, image->pixels);
-
-    // turn image around
-    for (idx = 0; idx < sr_screenHeight; idx++)
-    {
-        memcpy(reinterpret_cast<char *>(temp->pixels) + temp->pitch * idx,
-               reinterpret_cast<char *>(image->pixels)
-               + image->pitch*(sr_screenHeight - idx-1),
-               3*sr_screenWidth); // Optionally, use the pitch of either surface here
-    }
-
+    // Video output: must be synchronous (streaming)
     if (s_videoout)
     {
-        for (idx = 0; idx < sr_screenHeight; idx++)
+        // Flip and write synchronously for video streaming
+        for (int y = 0; y < height; y++)
         {
-            Ignore( write(s_videooutDest, reinterpret_cast<char *>(temp->pixels) + temp->pitch * idx, sr_screenWidth * 3) );
+            // Write rows from bottom to top (flipped)
+            Ignore(write(s_videooutDest,
+                         pixels->data() + (height - 1 - y) * width * channels,
+                         width * channels));
         }
     }
 
-    if (sr_screenshotIsPlanned) {
-        // save screenshot in unused slot
-        bool done = false;
-        while ( !done )
-        {
-            // generate filename
-            tString fileName(sr_screenshotName);
-            if(number)
-            {
-                fileName << '_' << number;
-            }
-            if (png_screenshot)
-                fileName << ".png";
-            else
-                fileName << ".bmp";
+    // Screenshot saving: async
+    if (sr_screenshotIsPlanned)
+    {
+        tString baseName = sr_screenshotName;
+        bool usePng = png_screenshot;
 
-            // test if file exists
-            std::ifstream s;
-            if ( tDirectories::Screenshot().Open( s, fileName ) )
-            {
-                // yes! try next number
-                number++;
-                continue;
-            }
-
-            // save image
-            if (png_screenshot)
-                SDL_SavePNG(image, tDirectories::Screenshot().GetWritePath( fileName ));
-            else
-                SDL_SaveBMP(temp, tDirectories::Screenshot().GetWritePath( fileName ) );
-            done = true;
-        }
+        // Schedule background save
+        tLambdaRunner::ScheduleBackground([pixels, width, height, channels, baseName, usePng]() {
+            SaveScreenshotAsync(pixels, width, height, channels, baseName, usePng);
+        });
     }
-
-    // cleanup
-    SDL_DestroySurface(image);
-    SDL_DestroySurface(temp);
-#endif
 }
+#endif
 
 class PerformanceCounter
 {

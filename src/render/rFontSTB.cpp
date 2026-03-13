@@ -34,19 +34,44 @@ stb_truetype based font implementation
 #include "rFontSTB.h"
 #include "rGL.h"
 #include "rRender.h"
+#include "rShader.h"
+#include "rMSDF.h"
+#include "rMatrixStack.h"
 #include "tDirectories.h"
+#include "tBackgroundProcess.h"
 
+#include <glm/gtc/type_ptr.hpp>
 #include <fstream>
 #include <cstring>
+#include <algorithm>
 
 // stb_truetype implementation
 #define STB_TRUETYPE_IMPLEMENTATION
 #include "stb_truetype.h"
 
+// External configuration for MSDF mode (defined in rFont.cpp)
+extern int sr_fontMSDFMode;
+extern float sr_fontMSDFRange;
+extern int sr_fontMSDFGlyphSize;
+extern float sr_fontSDFPxRangeMult;
+
 // Initial atlas size
 static const int INITIAL_ATLAS_WIDTH = 512;
 static const int INITIAL_ATLAS_HEIGHT = 512;
 static const int MAX_ATLAS_SIZE = 4096;
+
+// Data for async MSDF generation
+struct AsyncMSDFTask
+{
+    msdf::Shape shape;
+    float scale;
+    glm::vec2 translate;
+    float range;
+    int glyphSize;
+    FontMode mode;
+    unsigned int codepoint;
+    rGlyphMetrics metrics;  // Pre-computed metrics
+};
 
 rFontSTB::rFontSTB()
     : fontInfo_(nullptr)
@@ -121,14 +146,39 @@ bool rFontSTB::Load(const char* path, int size)
     // Get font metrics
     stbtt_GetFontVMetrics(info, &ascent_, &descent_, &lineGap_);
 
-    // Create initial texture atlas
-    CreateAtlas(INITIAL_ATLAS_WIDTH, INITIAL_ATLAS_HEIGHT);
+    // Determine font mode from configuration
+    mode_ = static_cast<FontMode>(sr_fontMSDFMode);
+    msdfRange_ = sr_fontMSDFRange;
+    msdfGlyphSize_ = sr_fontMSDFGlyphSize;
 
-    // Pre-load ASCII characters for better performance
+    // Create initial texture atlas based on mode
+    if (mode_ == FontMode::LEGACY)
+    {
+        CreateAtlas(INITIAL_ATLAS_WIDTH, INITIAL_ATLAS_HEIGHT);
+    }
+    else if (mode_ == FontMode::SDF)
+    {
+        atlasSDF_ = std::unique_ptr<rFontAtlasSDF>(
+            new rFontAtlasSDF(INITIAL_ATLAS_WIDTH, INITIAL_ATLAS_HEIGHT, MAX_ATLAS_SIZE));
+    }
+    else if (mode_ == FontMode::MSDF)
+    {
+        atlasMSDF_ = std::unique_ptr<rFontAtlasMSDF>(
+            new rFontAtlasMSDF(INITIAL_ATLAS_WIDTH, INITIAL_ATLAS_HEIGHT, MAX_ATLAS_SIZE));
+    }
+    else  // MTSDF
+    {
+        atlasMTSDF_ = std::unique_ptr<rFontAtlasMTSDF>(
+            new rFontAtlasMTSDF(INITIAL_ATLAS_WIDTH, INITIAL_ATLAS_HEIGHT, MAX_ATLAS_SIZE));
+    }
+
+    // Pre-load ASCII characters synchronously for better performance
+    initializing_ = true;
     for (unsigned int c = 32; c < 127; ++c)
     {
         LoadGlyph(c);
     }
+    initializing_ = false;  // Switch to async mode for on-demand glyphs
 
     valid_ = true;
     return true;
@@ -157,7 +207,7 @@ float rFontSTB::GetDescender() const
 bool rFontSTB::GetGlyphMetrics(unsigned int codepoint, rGlyphMetrics& metrics)
 {
     auto it = glyphCache_.find(codepoint);
-    if (it != glyphCache_.end() && it->second.loaded)
+    if (it != glyphCache_.end() && it->second.state == GlyphState::LOADED)
     {
         metrics = it->second.metrics;
         return true;
@@ -177,13 +227,19 @@ bool rFontSTB::LoadGlyph(unsigned int codepoint)
     if (!fontInfo_)
         return false;
 
+    // Use MSDF path for non-legacy modes
+    if (mode_ != FontMode::LEGACY)
+    {
+        return LoadMSDFGlyph(codepoint);
+    }
+
     stbtt_fontinfo* info = static_cast<stbtt_fontinfo*>(fontInfo_);
 
     // Check if already cached
     auto it = glyphCache_.find(codepoint);
     if (it != glyphCache_.end())
     {
-        return it->second.loaded;
+        return it->second.state == GlyphState::LOADED;
     }
 
     // Get glyph index
@@ -206,7 +262,7 @@ bool rFontSTB::LoadGlyph(unsigned int codepoint)
     cached.metrics.bearingY = -y0; // Convert to top-down
     cached.metrics.advance = static_cast<int>(advanceWidth * scale_);
     cached.metrics.textureId = textureId_;
-    cached.loaded = false;
+    cached.state = GlyphState::NOT_LOADED;
 
     // Handle empty glyphs (like space)
     if (glyphWidth <= 0 || glyphHeight <= 0)
@@ -215,7 +271,7 @@ bool rFontSTB::LoadGlyph(unsigned int codepoint)
         cached.metrics.texV0 = 0;
         cached.metrics.texU1 = 0;
         cached.metrics.texV1 = 0;
-        cached.loaded = true;
+        cached.state = GlyphState::LOADED;
         glyphCache_[codepoint] = cached;
         return true;
     }
@@ -250,10 +306,467 @@ bool rFontSTB::LoadGlyph(unsigned int codepoint)
     cached.metrics.texV0 = static_cast<float>(atlasY) / atlasHeight_;
     cached.metrics.texU1 = static_cast<float>(atlasX + glyphWidth) / atlasWidth_;
     cached.metrics.texV1 = static_cast<float>(atlasY + glyphHeight) / atlasHeight_;
-    cached.loaded = true;
+    cached.state = GlyphState::LOADED;
 
     glyphCache_[codepoint] = cached;
     return true;
+}
+
+bool rFontSTB::LoadMSDFGlyph(unsigned int codepoint)
+{
+    stbtt_fontinfo* info = static_cast<stbtt_fontinfo*>(fontInfo_);
+
+    // Check if already cached or in progress
+    {
+        auto it = glyphCache_.find(codepoint);
+        if (it != glyphCache_.end())
+        {
+            // If LOADED, return true; if LOADING, return false (not ready yet)
+            return it->second.state == GlyphState::LOADED;
+        }
+    }
+
+    // Check if already being generated asynchronously
+    if (!initializing_)
+    {
+        std::lock_guard<std::mutex> lock(inFlightMutex_);
+        if (glyphsInFlight_.count(codepoint) > 0)
+        {
+            return false;  // Already being generated
+        }
+    }
+
+    // Get glyph index
+    int glyphIndex = stbtt_FindGlyphIndex(info, static_cast<int>(codepoint));
+
+    // Get glyph metrics (in font units)
+    int advanceWidth, leftSideBearing;
+    stbtt_GetGlyphHMetrics(info, glyphIndex, &advanceWidth, &leftSideBearing);
+
+    // Get glyph bounding box (in font units)
+    int ix0, iy0, ix1, iy1;
+    stbtt_GetGlyphBox(info, glyphIndex, &ix0, &iy0, &ix1, &iy1);
+
+    // Calculate scale to fit glyph in atlas cell with padding
+    float padding = msdfRange_;
+    float glyphWidthUnits = static_cast<float>(ix1 - ix0);
+    float glyphHeightUnits = static_cast<float>(iy1 - iy0);
+
+    // Determine texture ID based on mode
+    unsigned int activeTexId = GetActiveTextureId();
+
+    CachedGlyph cached;
+    cached.metrics.bearingX = static_cast<int>(leftSideBearing * scale_);
+    cached.metrics.bearingY = static_cast<int>(iy1 * scale_);
+    cached.metrics.advance = static_cast<int>(advanceWidth * scale_);
+    cached.metrics.textureId = activeTexId;
+    cached.state = GlyphState::NOT_LOADED;
+
+    // Handle empty glyphs (like space)
+    if (glyphWidthUnits <= 0 || glyphHeightUnits <= 0)
+    {
+        cached.metrics.width = 0;
+        cached.metrics.height = 0;
+        cached.metrics.texU0 = 0;
+        cached.metrics.texV0 = 0;
+        cached.metrics.texU1 = 0;
+        cached.metrics.texV1 = 0;
+        cached.state = GlyphState::LOADED;
+        glyphCache_[codepoint] = cached;
+        return true;
+    }
+
+    // Get shape from stb_truetype
+    stbtt_vertex* vertices = nullptr;
+    int numVerts = stbtt_GetGlyphShape(info, glyphIndex, &vertices);
+
+    if (numVerts <= 0)
+    {
+        cached.metrics.width = 0;
+        cached.metrics.height = 0;
+        cached.metrics.texU0 = 0;
+        cached.metrics.texV0 = 0;
+        cached.metrics.texU1 = 0;
+        cached.metrics.texV1 = 0;
+        cached.state = GlyphState::LOADED;
+        glyphCache_[codepoint] = cached;
+        if (vertices)
+            stbtt_FreeShape(info, vertices);
+        return true;
+    }
+
+    // Convert to MSDF shape
+    msdf::Shape shape = msdf::shapeFromSTBVertices(vertices, numVerts);
+    stbtt_FreeShape(info, vertices);
+
+    if (shape.isEmpty())
+    {
+        cached.metrics.width = 0;
+        cached.metrics.height = 0;
+        cached.metrics.texU0 = 0;
+        cached.metrics.texV0 = 0;
+        cached.metrics.texU1 = 0;
+        cached.metrics.texV1 = 0;
+        cached.state = GlyphState::LOADED;
+        glyphCache_[codepoint] = cached;
+        return true;
+    }
+
+    // Normalize shape structure (split single-edge contours)
+    shape.normalize();
+
+    // Apply edge coloring
+    msdf::colorEdges(shape, 3.0f);
+
+    // Calculate scale to fit glyph in MSDF cell (square cell, glyph centered)
+    // The glyph is scaled to fit in (msdfGlyphSize_ - 2*padding) pixels
+    float maxGlyphDim = std::max(glyphWidthUnits, glyphHeightUnits);
+    float msdfScale = (msdfGlyphSize_ - 2.0f * padding) / maxGlyphDim;
+
+    // Center the glyph within the cell
+    float scaledGlyphWidth = glyphWidthUnits * msdfScale;
+    float scaledGlyphHeight = glyphHeightUnits * msdfScale;
+
+    // Horizontal centering offset in atlas pixels
+    float centeringX = (msdfGlyphSize_ - 2.0f * padding - scaledGlyphWidth) * 0.5f;
+    float centeringY = (msdfGlyphSize_ - 2.0f * padding - scaledGlyphHeight) * 0.5f;
+
+    // Translation: maps font unit (0,0) to atlas pixel position
+    // Font point (x,y) -> atlas pixel (x * msdfScale + translate.x, y * msdfScale + translate.y)
+    glm::vec2 translate(
+        padding + centeringX - ix0 * msdfScale,
+        padding + centeringY - iy0 * msdfScale);
+
+    // The ratio to convert from atlas pixels to screen pixels
+    float atlasToScreen = scale_ / msdfScale;
+
+    // The full cell size in screen pixels
+    float cellScreenSize = msdfGlyphSize_ * atlasToScreen;
+
+    // The quad is square (matches texture cell aspect ratio)
+    // SDF shader will make padding area transparent
+    cached.metrics.width = static_cast<int>(cellScreenSize + 0.5f);
+    cached.metrics.height = static_cast<int>(cellScreenSize + 0.5f);
+
+    // Bearing adjustments:
+    // - Original bearing positions the glyph's left edge (ix0) and top edge (iy1)
+    // - In MSDF cell, the glyph left edge is at (padding + centeringX) pixels from cell left
+    // - We need to offset the bearing by this amount in screen space
+    float leftEdgeOffset = (padding + centeringX) * atlasToScreen;
+    float topEdgeOffset = (padding + centeringY) * atlasToScreen;
+
+    cached.metrics.bearingX = static_cast<int>(ix0 * scale_ - leftEdgeOffset);
+    cached.metrics.bearingY = static_cast<int>(iy1 * scale_ + topEdgeOffset);
+
+    // Async path: schedule background MSDF generation for on-demand glyphs
+    if (!initializing_)
+    {
+        // Mark as loading
+        cached.state = GlyphState::LOADING;
+        glyphCache_[codepoint] = cached;
+
+        // Add to in-flight set
+        {
+            std::lock_guard<std::mutex> lock(inFlightMutex_);
+            glyphsInFlight_.insert(codepoint);
+        }
+
+        // Capture values for lambda
+        FontMode capturedMode = mode_;
+        float capturedScale = msdfScale;
+        glm::vec2 capturedTranslate = translate;
+        float capturedRange = msdfRange_;
+        int capturedGlyphSize = msdfGlyphSize_;
+        rGlyphMetrics capturedMetrics = cached.metrics;
+
+        // Raw pointer to this - safe because font outlives background task
+        // (font is cleared when reloading, which waits for tasks to complete)
+        rFontSTB* self = this;
+
+        // Schedule background MSDF generation
+        tLambdaRunner::ScheduleBackground([self, capturedMode, capturedScale,
+                                           capturedTranslate, capturedRange,
+                                           capturedGlyphSize, codepoint,
+                                           capturedMetrics,
+                                           shape = std::move(shape)]() mutable {
+            // Generate bitmap on background thread
+            std::vector<unsigned char> bitmapData;
+            int channels = 0;
+
+            if (capturedMode == FontMode::SDF)
+            {
+                msdf::BitmapSDF bitmap(capturedGlyphSize, capturedGlyphSize);
+                msdf::generateSDF(bitmap, shape, capturedScale, capturedTranslate, capturedRange);
+
+                // Convert float to u8
+                bitmapData.resize(capturedGlyphSize * capturedGlyphSize);
+                for (int i = 0; i < capturedGlyphSize * capturedGlyphSize; ++i)
+                {
+                    bitmapData[i] = static_cast<unsigned char>(
+                        std::clamp(bitmap.data[i] * 255.0f, 0.0f, 255.0f));
+                }
+                channels = 1;
+            }
+            else if (capturedMode == FontMode::MSDF)
+            {
+                msdf::BitmapMSDF bitmap(capturedGlyphSize, capturedGlyphSize);
+                msdf::generateMSDF(bitmap, shape, capturedScale, capturedTranslate, capturedRange);
+                msdf::errorCorrectionMSDF(bitmap, capturedRange);
+
+                // Convert float vec3 to u8
+                bitmapData.resize(capturedGlyphSize * capturedGlyphSize * 3);
+                for (int i = 0; i < capturedGlyphSize * capturedGlyphSize; ++i)
+                {
+                    bitmapData[i * 3 + 0] = static_cast<unsigned char>(
+                        std::clamp(bitmap.data[i].r * 255.0f, 0.0f, 255.0f));
+                    bitmapData[i * 3 + 1] = static_cast<unsigned char>(
+                        std::clamp(bitmap.data[i].g * 255.0f, 0.0f, 255.0f));
+                    bitmapData[i * 3 + 2] = static_cast<unsigned char>(
+                        std::clamp(bitmap.data[i].b * 255.0f, 0.0f, 255.0f));
+                }
+                channels = 3;
+            }
+            else  // MTSDF
+            {
+                msdf::BitmapMTSDF bitmap(capturedGlyphSize, capturedGlyphSize);
+                msdf::generateMTSDF(bitmap, shape, capturedScale, capturedTranslate, capturedRange);
+                msdf::errorCorrectionMTSDF(bitmap, capturedRange);
+
+                // Convert float vec4 to u8
+                bitmapData.resize(capturedGlyphSize * capturedGlyphSize * 4);
+                for (int i = 0; i < capturedGlyphSize * capturedGlyphSize; ++i)
+                {
+                    bitmapData[i * 4 + 0] = static_cast<unsigned char>(
+                        std::clamp(bitmap.data[i].r * 255.0f, 0.0f, 255.0f));
+                    bitmapData[i * 4 + 1] = static_cast<unsigned char>(
+                        std::clamp(bitmap.data[i].g * 255.0f, 0.0f, 255.0f));
+                    bitmapData[i * 4 + 2] = static_cast<unsigned char>(
+                        std::clamp(bitmap.data[i].b * 255.0f, 0.0f, 255.0f));
+                    bitmapData[i * 4 + 3] = static_cast<unsigned char>(
+                        std::clamp(bitmap.data[i].a * 255.0f, 0.0f, 255.0f));
+                }
+                channels = 4;
+            }
+
+            // Add to pending queue
+            PendingGlyph pg;
+            pg.codepoint = codepoint;
+            pg.metrics = capturedMetrics;
+            pg.bitmapData = std::move(bitmapData);
+            pg.bitmapWidth = capturedGlyphSize;
+            pg.bitmapHeight = capturedGlyphSize;
+            pg.channels = channels;
+
+            {
+                std::lock_guard<std::mutex> lock(self->pendingGlyphsMutex_);
+                self->pendingGlyphs_.push_back(std::move(pg));
+            }
+        });
+
+        return false;  // Glyph not ready yet, will be available next frame
+    }
+
+    // Sync path: generate and upload immediately (used during initialization)
+    // Pack into atlas
+    int atlasX, atlasY;
+    bool packed = false;
+
+    if (mode_ == FontMode::SDF && atlasSDF_)
+    {
+        packed = atlasSDF_->pack(msdfGlyphSize_, msdfGlyphSize_, atlasX, atlasY);
+        if (!packed)
+        {
+            // Try to grow atlas
+            if (atlasSDF_->grow())
+            {
+                packed = atlasSDF_->pack(msdfGlyphSize_, msdfGlyphSize_, atlasX, atlasY);
+            }
+        }
+
+        if (packed)
+        {
+            msdf::BitmapSDF bitmap(msdfGlyphSize_, msdfGlyphSize_);
+            msdf::generateSDF(bitmap, shape, msdfScale, translate, msdfRange_);
+            atlasSDF_->uploadFromFloat(atlasX, atlasY, msdfGlyphSize_, msdfGlyphSize_, bitmap.data.data());
+
+            cached.metrics.textureId = atlasSDF_->textureId();
+            cached.metrics.texU0 = static_cast<float>(atlasX) / atlasSDF_->width();
+            cached.metrics.texV0 = static_cast<float>(atlasY) / atlasSDF_->height();
+            cached.metrics.texU1 = static_cast<float>(atlasX + msdfGlyphSize_) / atlasSDF_->width();
+            cached.metrics.texV1 = static_cast<float>(atlasY + msdfGlyphSize_) / atlasSDF_->height();
+        }
+    }
+    else if (mode_ == FontMode::MSDF && atlasMSDF_)
+    {
+        packed = atlasMSDF_->pack(msdfGlyphSize_, msdfGlyphSize_, atlasX, atlasY);
+        if (!packed)
+        {
+            if (atlasMSDF_->grow())
+            {
+                packed = atlasMSDF_->pack(msdfGlyphSize_, msdfGlyphSize_, atlasX, atlasY);
+            }
+        }
+
+        if (packed)
+        {
+            msdf::BitmapMSDF bitmap(msdfGlyphSize_, msdfGlyphSize_);
+            msdf::generateMSDF(bitmap, shape, msdfScale, translate, msdfRange_);
+            msdf::errorCorrectionMSDF(bitmap, msdfRange_);
+            atlasMSDF_->uploadFromFloat(atlasX, atlasY, msdfGlyphSize_, msdfGlyphSize_, bitmap.data.data());
+
+            cached.metrics.textureId = atlasMSDF_->textureId();
+            cached.metrics.texU0 = static_cast<float>(atlasX) / atlasMSDF_->width();
+            cached.metrics.texV0 = static_cast<float>(atlasY) / atlasMSDF_->height();
+            cached.metrics.texU1 = static_cast<float>(atlasX + msdfGlyphSize_) / atlasMSDF_->width();
+            cached.metrics.texV1 = static_cast<float>(atlasY + msdfGlyphSize_) / atlasMSDF_->height();
+        }
+    }
+    else if (mode_ == FontMode::MTSDF && atlasMTSDF_)
+    {
+        packed = atlasMTSDF_->pack(msdfGlyphSize_, msdfGlyphSize_, atlasX, atlasY);
+        if (!packed)
+        {
+            if (atlasMTSDF_->grow())
+            {
+                packed = atlasMTSDF_->pack(msdfGlyphSize_, msdfGlyphSize_, atlasX, atlasY);
+            }
+        }
+
+        if (packed)
+        {
+            msdf::BitmapMTSDF bitmap(msdfGlyphSize_, msdfGlyphSize_);
+            msdf::generateMTSDF(bitmap, shape, msdfScale, translate, msdfRange_);
+            msdf::errorCorrectionMTSDF(bitmap, msdfRange_);
+            atlasMTSDF_->uploadFromFloat(atlasX, atlasY, msdfGlyphSize_, msdfGlyphSize_, bitmap.data.data());
+
+            cached.metrics.textureId = atlasMTSDF_->textureId();
+            cached.metrics.texU0 = static_cast<float>(atlasX) / atlasMTSDF_->width();
+            cached.metrics.texV0 = static_cast<float>(atlasY) / atlasMTSDF_->height();
+            cached.metrics.texU1 = static_cast<float>(atlasX + msdfGlyphSize_) / atlasMTSDF_->width();
+            cached.metrics.texV1 = static_cast<float>(atlasY + msdfGlyphSize_) / atlasMTSDF_->height();
+        }
+    }
+
+    if (!packed)
+    {
+        glyphCache_[codepoint] = cached;
+        return false;
+    }
+
+    // Metrics (width, height, bearings) were already set above with padding
+    cached.state = GlyphState::LOADED;
+
+    glyphCache_[codepoint] = cached;
+    return true;
+}
+
+unsigned int rFontSTB::GetActiveTextureId() const
+{
+    if (mode_ == FontMode::SDF && atlasSDF_)
+        return atlasSDF_->textureId();
+    if (mode_ == FontMode::MSDF && atlasMSDF_)
+        return atlasMSDF_->textureId();
+    if (mode_ == FontMode::MTSDF && atlasMTSDF_)
+        return atlasMTSDF_->textureId();
+    return textureId_;  // Legacy mode
+}
+
+void rFontSTB::ProcessPendingGlyphs()
+{
+    // Process glyphs that were generated asynchronously
+    std::vector<PendingGlyph> pending;
+    {
+        std::lock_guard<std::mutex> lock(pendingGlyphsMutex_);
+        pending = std::move(pendingGlyphs_);
+        pendingGlyphs_.clear();
+    }
+
+    for (auto& pg : pending)
+    {
+        // Remove from in-flight set
+        {
+            std::lock_guard<std::mutex> lock(inFlightMutex_);
+            glyphsInFlight_.erase(pg.codepoint);
+        }
+
+        // Pack into atlas and upload
+        int atlasX, atlasY;
+        bool packed = false;
+
+        if (mode_ == FontMode::SDF && atlasSDF_)
+        {
+            packed = atlasSDF_->pack(msdfGlyphSize_, msdfGlyphSize_, atlasX, atlasY);
+            if (!packed && atlasSDF_->grow())
+                packed = atlasSDF_->pack(msdfGlyphSize_, msdfGlyphSize_, atlasX, atlasY);
+
+            if (packed)
+            {
+                atlasSDF_->upload(atlasX, atlasY, pg.bitmapWidth, pg.bitmapHeight,
+                    reinterpret_cast<const glm::u8vec1*>(pg.bitmapData.data()));
+                pg.metrics.textureId = atlasSDF_->textureId();
+                pg.metrics.texU0 = static_cast<float>(atlasX) / atlasSDF_->width();
+                pg.metrics.texV0 = static_cast<float>(atlasY) / atlasSDF_->height();
+                pg.metrics.texU1 = static_cast<float>(atlasX + msdfGlyphSize_) / atlasSDF_->width();
+                pg.metrics.texV1 = static_cast<float>(atlasY + msdfGlyphSize_) / atlasSDF_->height();
+            }
+        }
+        else if (mode_ == FontMode::MSDF && atlasMSDF_)
+        {
+            packed = atlasMSDF_->pack(msdfGlyphSize_, msdfGlyphSize_, atlasX, atlasY);
+            if (!packed && atlasMSDF_->grow())
+                packed = atlasMSDF_->pack(msdfGlyphSize_, msdfGlyphSize_, atlasX, atlasY);
+
+            if (packed)
+            {
+                atlasMSDF_->upload(atlasX, atlasY, pg.bitmapWidth, pg.bitmapHeight,
+                    reinterpret_cast<const glm::u8vec3*>(pg.bitmapData.data()));
+                pg.metrics.textureId = atlasMSDF_->textureId();
+                pg.metrics.texU0 = static_cast<float>(atlasX) / atlasMSDF_->width();
+                pg.metrics.texV0 = static_cast<float>(atlasY) / atlasMSDF_->height();
+                pg.metrics.texU1 = static_cast<float>(atlasX + msdfGlyphSize_) / atlasMSDF_->width();
+                pg.metrics.texV1 = static_cast<float>(atlasY + msdfGlyphSize_) / atlasMSDF_->height();
+            }
+        }
+        else if (mode_ == FontMode::MTSDF && atlasMTSDF_)
+        {
+            packed = atlasMTSDF_->pack(msdfGlyphSize_, msdfGlyphSize_, atlasX, atlasY);
+            if (!packed && atlasMTSDF_->grow())
+                packed = atlasMTSDF_->pack(msdfGlyphSize_, msdfGlyphSize_, atlasX, atlasY);
+
+            if (packed)
+            {
+                atlasMTSDF_->upload(atlasX, atlasY, pg.bitmapWidth, pg.bitmapHeight,
+                    reinterpret_cast<const glm::u8vec4*>(pg.bitmapData.data()));
+                pg.metrics.textureId = atlasMTSDF_->textureId();
+                pg.metrics.texU0 = static_cast<float>(atlasX) / atlasMTSDF_->width();
+                pg.metrics.texV0 = static_cast<float>(atlasY) / atlasMTSDF_->height();
+                pg.metrics.texU1 = static_cast<float>(atlasX + msdfGlyphSize_) / atlasMTSDF_->width();
+                pg.metrics.texV1 = static_cast<float>(atlasY + msdfGlyphSize_) / atlasMTSDF_->height();
+            }
+        }
+
+        if (packed)
+        {
+            // Update cache
+            std::lock_guard<std::mutex> lock(glyphCacheMutex_);
+            CachedGlyph cached;
+            cached.metrics = pg.metrics;
+            cached.state = GlyphState::LOADED;
+            glyphCache_[pg.codepoint] = cached;
+        }
+    }
+}
+
+unsigned int rFontSTB::GetTextureId() const
+{
+    return GetActiveTextureId();
+}
+
+float rFontSTB::ComputeScreenPxRange() const
+{
+    // Screen pixel range = range * (current font size / MSDF glyph size) * multiplier
+    // The multiplier allows runtime tuning for proper sharpness
+    return msdfRange_ * (static_cast<float>(fontSize_) / static_cast<float>(msdfGlyphSize_)) * sr_fontSDFPxRangeMult;
 }
 
 bool rFontSTB::EnsureAtlasSpace(int width, int height)
@@ -422,6 +935,9 @@ void rFontSTB::Render(const char* text)
     if (!valid_ || !text || !*text)
         return;
 
+    // Process any glyphs that completed async generation
+    ProcessPendingGlyphs();
+
     // Pre-load all glyphs BEFORE starting rendering to prevent atlas growth
     // during the render batch. This ensures texture coordinates stay valid.
     {
@@ -436,57 +952,221 @@ void rFontSTB::Render(const char* text)
         }
     }
 
+    // Get active texture ID based on mode
+    unsigned int activeTexId = GetActiveTextureId();
+
+    // Get current color from the renderer
+    float currentColor[4];
+    RenderGetColor(currentColor);
+
     // Ensure we're using texture unit 0 which the shader expects
-    RenderActiveTexture(GL_TEXTURE0);
-    RenderBindTexture(GL_TEXTURE_2D, textureId_);
-    RenderEnableState(GL_TEXTURE_2D);
-    RenderEnableState(GL_BLEND);
-    RenderBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, activeTexId);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
-    BeginQuads();
-
-    float x = 0;
-    float baseline = 0;
-    unsigned int prevCodepoint = 0;
-
-    while (*text)
+    // Use appropriate shader for MSDF modes
+    rShader* msdfShader = nullptr;
+    if (mode_ == FontMode::SDF)
     {
-        unsigned int codepoint = DecodeUTF8(text);
-        if (codepoint == 0)
-            break;
-
-        // Add kerning
-        if (prevCodepoint != 0)
-        {
-            x += GetKerning(prevCodepoint, codepoint);
-        }
-
-        rGlyphMetrics metrics;
-        if (GetGlyphMetrics(codepoint, metrics) && metrics.width > 0)
-        {
-            float x0 = x + metrics.bearingX;
-            float y0 = baseline + metrics.bearingY;
-            float x1 = x0 + metrics.width;
-            float y1 = y0 - metrics.height;
-
-            TexCoord(metrics.texU0, metrics.texV0);
-            Vertex(x0, y0);
-
-            TexCoord(metrics.texU1, metrics.texV0);
-            Vertex(x1, y0);
-
-            TexCoord(metrics.texU1, metrics.texV1);
-            Vertex(x1, y1);
-
-            TexCoord(metrics.texU0, metrics.texV1);
-            Vertex(x0, y1);
-        }
-
-        x += metrics.advance;
-        prevCodepoint = codepoint;
+        msdfShader = rShaderManager::Instance().Get(rShaderManager::SHADER_SDF);
+    }
+    else if (mode_ == FontMode::MSDF)
+    {
+        msdfShader = rShaderManager::Instance().Get(rShaderManager::SHADER_MSDF);
+    }
+    else if (mode_ == FontMode::MTSDF)
+    {
+        msdfShader = rShaderManager::Instance().Get(rShaderManager::SHADER_MTSDF);
     }
 
-    RenderEnd();
+    // For MSDF modes, we must render directly to avoid the uber shader override
+    // in the immediate mode batching system
+    if (msdfShader && msdfShader->IsValid())
+    {
+        msdfShader->Use();
+
+        // Set MSDF-specific uniforms
+        msdfShader->SetUniform("uTexture", 0);
+        msdfShader->SetUniform("uScreenPxRange", ComputeScreenPxRange());
+
+        // Get current MVP matrix from the renderer
+        float mvp[16];
+        RenderGetMVPMatrix(mvp);
+        msdfShader->SetUniformMatrix4("uMVP", mvp);
+
+        // Identity texture matrix (no texture coord transform)
+        glm::mat4 identity(1.0f);
+        msdfShader->SetUniformMatrix4("uTexMatrix", glm::value_ptr(identity));
+
+        // MTSDF outline settings (disabled by default)
+        if (mode_ == FontMode::MTSDF)
+        {
+            msdfShader->SetUniform("uEnableOutline", 0);
+            msdfShader->SetUniform("uOutlineWidth", 0.0f);
+        }
+
+        // Build vertex data directly - 6 vertices per quad (2 triangles)
+        // Vertex format: x, y, u, v, r, g, b, a (8 floats per vertex)
+        std::vector<float> vertices;
+        vertices.reserve(512);  // Pre-allocate for typical text
+
+        float x = 0;
+        float baseline = 0;
+        unsigned int prevCodepoint = 0;
+        const char* textPtr = text;
+
+        while (*textPtr)
+        {
+            unsigned int codepoint = DecodeUTF8(textPtr);
+            if (codepoint == 0)
+                break;
+
+            if (prevCodepoint != 0)
+            {
+                x += GetKerning(prevCodepoint, codepoint);
+            }
+
+            rGlyphMetrics metrics;
+            if (GetGlyphMetrics(codepoint, metrics) && metrics.width > 0)
+            {
+                float x0 = x + metrics.bearingX;
+                float y0 = baseline + metrics.bearingY;
+                float x1 = x0 + metrics.width;
+                float y1 = y0 - metrics.height;
+
+                float u0 = metrics.texU0;
+                float v0 = metrics.texV0;
+                float u1 = metrics.texU1;
+                float v1 = metrics.texV1;
+
+                // Triangle 1: top-left, top-right, bottom-right
+                // Top-left
+                vertices.push_back(x0); vertices.push_back(y0);
+                vertices.push_back(u0); vertices.push_back(v0);
+                vertices.push_back(currentColor[0]); vertices.push_back(currentColor[1]);
+                vertices.push_back(currentColor[2]); vertices.push_back(currentColor[3]);
+                // Top-right
+                vertices.push_back(x1); vertices.push_back(y0);
+                vertices.push_back(u1); vertices.push_back(v0);
+                vertices.push_back(currentColor[0]); vertices.push_back(currentColor[1]);
+                vertices.push_back(currentColor[2]); vertices.push_back(currentColor[3]);
+                // Bottom-right
+                vertices.push_back(x1); vertices.push_back(y1);
+                vertices.push_back(u1); vertices.push_back(v1);
+                vertices.push_back(currentColor[0]); vertices.push_back(currentColor[1]);
+                vertices.push_back(currentColor[2]); vertices.push_back(currentColor[3]);
+
+                // Triangle 2: top-left, bottom-right, bottom-left
+                // Top-left
+                vertices.push_back(x0); vertices.push_back(y0);
+                vertices.push_back(u0); vertices.push_back(v0);
+                vertices.push_back(currentColor[0]); vertices.push_back(currentColor[1]);
+                vertices.push_back(currentColor[2]); vertices.push_back(currentColor[3]);
+                // Bottom-right
+                vertices.push_back(x1); vertices.push_back(y1);
+                vertices.push_back(u1); vertices.push_back(v1);
+                vertices.push_back(currentColor[0]); vertices.push_back(currentColor[1]);
+                vertices.push_back(currentColor[2]); vertices.push_back(currentColor[3]);
+                // Bottom-left
+                vertices.push_back(x0); vertices.push_back(y1);
+                vertices.push_back(u0); vertices.push_back(v1);
+                vertices.push_back(currentColor[0]); vertices.push_back(currentColor[1]);
+                vertices.push_back(currentColor[2]); vertices.push_back(currentColor[3]);
+            }
+
+            x += metrics.advance;
+            prevCodepoint = codepoint;
+        }
+
+        if (!vertices.empty())
+        {
+            // Create temporary VAO/VBO for direct rendering
+            GLuint vao, vbo;
+            glGenVertexArrays(1, &vao);
+            glGenBuffers(1, &vbo);
+
+            glBindVertexArray(vao);
+            glBindBuffer(GL_ARRAY_BUFFER, vbo);
+            glBufferData(GL_ARRAY_BUFFER, vertices.size() * sizeof(float),
+                         vertices.data(), GL_STREAM_DRAW);
+
+            // Attribute layout: position(2), texcoord(2), color(4)
+            const int stride = 8 * sizeof(float);
+            // Position (location 0)
+            glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, stride, (void*)0);
+            glEnableVertexAttribArray(0);
+            // Color (location 1)
+            glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, stride, (void*)(4 * sizeof(float)));
+            glEnableVertexAttribArray(1);
+            // TexCoord (location 2)
+            glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, stride, (void*)(2 * sizeof(float)));
+            glEnableVertexAttribArray(2);
+
+            // Draw
+            glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(vertices.size() / 8));
+
+            // Cleanup
+            glBindVertexArray(0);
+            glDeleteBuffers(1, &vbo);
+            glDeleteVertexArrays(1, &vao);
+        }
+
+        // Restore uber shader
+        rShader* uberShader = rShaderManager::Instance().Get(rShaderManager::SHADER_UBER);
+        if (uberShader)
+        {
+            uberShader->Use();
+        }
+    }
+    else
+    {
+        // Legacy mode: use normal immediate mode rendering
+        RenderEnableState(GL_TEXTURE_2D);
+        BeginQuads();
+
+        float x = 0;
+        float baseline = 0;
+        unsigned int prevCodepoint = 0;
+
+        while (*text)
+        {
+            unsigned int codepoint = DecodeUTF8(text);
+            if (codepoint == 0)
+                break;
+
+            if (prevCodepoint != 0)
+            {
+                x += GetKerning(prevCodepoint, codepoint);
+            }
+
+            rGlyphMetrics metrics;
+            if (GetGlyphMetrics(codepoint, metrics) && metrics.width > 0)
+            {
+                float x0 = x + metrics.bearingX;
+                float y0 = baseline + metrics.bearingY;
+                float x1 = x0 + metrics.width;
+                float y1 = y0 - metrics.height;
+
+                TexCoord(metrics.texU0, metrics.texV0);
+                Vertex(x0, y0);
+
+                TexCoord(metrics.texU1, metrics.texV0);
+                Vertex(x1, y0);
+
+                TexCoord(metrics.texU1, metrics.texV1);
+                Vertex(x1, y1);
+
+                TexCoord(metrics.texU0, metrics.texV1);
+                Vertex(x0, y1);
+            }
+
+            x += metrics.advance;
+            prevCodepoint = codepoint;
+        }
+
+        RenderEnd();
+    }
 }
 
 float rFontSTB::GetKerning(unsigned int left, unsigned int right)

@@ -36,6 +36,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "rCycleRenderer.h"
 #include "rHUDRenderer.h"
 #include "rZoneRenderer.h"
+#include "rFont.h"
 
 //=============================================================================
 // Frame lifecycle implementation
@@ -61,6 +62,9 @@ void rEndFrame()
 {
     // Execute all queued geometry through the render queue
     rRenderQueue::Instance().Execute();
+
+    // Debug: render font atlas if enabled
+    sr_RenderFontAtlas();
 
     // Finalize performance statistics
     rRenderStats::Instance().EndFrame();

@@ -2539,6 +2539,21 @@ detail_text_truecolor_help	Stores the textures with 32 bit colour depth instead 
 pref_sparks_text		Sparks:
 pref_sparks_help		Glowing sparks fly from your vehicle whenever you nearly crash.
 
+font_msdf_mode_text		Font Quality:
+font_msdf_mode_help		Select font rendering mode. MSDF provides sharper text at all sizes.
+
+font_msdf_mode_legacy_text	Legacy
+font_msdf_mode_legacy_help	Traditional rasterized fonts (original behavior).
+
+font_msdf_mode_sdf_text		SDF
+font_msdf_mode_sdf_help		Single-channel signed distance field (smooth but soft edges).
+
+font_msdf_mode_msdf_text	MSDF
+font_msdf_mode_msdf_help	Multi-channel signed distance field (sharp edges at any size).
+
+font_msdf_mode_mtsdf_text	MTSDF
+font_msdf_mode_mtsdf_help	MSDF with true distance in alpha (supports text effects).
+
 pref_explosion_text		Explosion:
 pref_explosion_help		Toggles the explosion animation when a cycle crashes.
 

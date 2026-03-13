@@ -797,6 +797,31 @@ static uMenuItemToggle cs
  "$pref_sparks_help",
  crash_sparks);
 
+// MSDF Font Quality Settings
+extern int sr_fontMSDFMode;
+extern float sr_fontMSDFRange;
+extern int sr_fontMSDFGlyphSize;
+
+// Note: No callback needed here - tConfItem for sr_fontMSDFMode already
+// has sr_ReloadFont as callback, which gets called when value changes.
+static uMenuItemSelection<int> fontMSDFModeMenu
+(&screen_menu_prefs,
+ "$font_msdf_mode_text",
+ "$font_msdf_mode_help",
+ sr_fontMSDFMode);
+static uSelectEntry<int> fontMSDFMode0(fontMSDFModeMenu,
+                                        "$font_msdf_mode_legacy_text",
+                                        "$font_msdf_mode_legacy_help", 0);
+static uSelectEntry<int> fontMSDFMode1(fontMSDFModeMenu,
+                                        "$font_msdf_mode_sdf_text",
+                                        "$font_msdf_mode_sdf_help", 1);
+static uSelectEntry<int> fontMSDFMode2(fontMSDFModeMenu,
+                                        "$font_msdf_mode_msdf_text",
+                                        "$font_msdf_mode_msdf_help", 2);
+static uSelectEntry<int> fontMSDFMode3(fontMSDFModeMenu,
+                                        "$font_msdf_mode_mtsdf_text",
+                                        "$font_msdf_mode_mtsdf_help", 3);
+
 static uMenuItemToggle infp
 (&screen_menu_tweaks,"$tweaks_infinity_text",
  "$tweaks_infinity_help"

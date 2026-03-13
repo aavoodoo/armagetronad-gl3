@@ -154,6 +154,9 @@ librender_a_SOURCES=${render_extra} render/rConsole.cpp render/rConsoleGraph.cpp
 	render/rWindowSDL.h render/rWindowSDL.cpp render/rWindowNull.h \
 	render/rRenderState.h render/rRenderState.cpp \
 	render/rFontInterface.h render/rFontSTB.h render/rFontSTB.cpp \
+	render/rFontAtlas.h \
+	render/rMSDF.h render/rMSDF.cpp \
+	render/rMSDFShader.h \
 	render/rMatrixStack.h render/rMatrixStack.cpp \
 	render/rShader.h render/rShader.cpp \
 	render/rBufferManager.h render/rBufferManager.cpp \

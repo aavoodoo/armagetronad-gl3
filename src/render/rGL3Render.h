@@ -169,6 +169,8 @@ public:
     virtual void GetFloatv(int pname, float* params) override;
     virtual void GetModelviewMatrix(float* matrix) override;
     virtual void GetProjectionMatrix(float* matrix) override;
+    virtual void GetMVPMatrix(float* matrix) override;
+    virtual void GetColor(float* color) override;
     virtual void GetIntegerv(int pname, int* params) override;
     virtual bool IsEnabled(int capability) override;
 
@@ -195,9 +197,6 @@ private:
 
     //! Update MVP matrix uniform
     void UpdateMVP();
-
-    //! Get combined MVP matrix
-    void GetMVPMatrix(float* mvp);
 
     //! Set clip plane uniforms on shader (loops over 8 planes)
     void SetClipPlaneUniforms(rShader* shader);

@@ -169,6 +169,8 @@ public:
     virtual void GetFloatv(int /*pname*/, float* /*params*/) {}
     virtual void GetModelviewMatrix(float* /*matrix*/) {}
     virtual void GetProjectionMatrix(float* /*matrix*/) {}
+    virtual void GetMVPMatrix(float* /*matrix*/) {}
+    virtual void GetColor(float* /*color*/) {}
     virtual void GetIntegerv(int /*pname*/, int* /*params*/) {}
     virtual bool IsEnabled(int /*capability*/) { return false; }
 
@@ -533,6 +535,14 @@ inline void RenderGetModelviewMatrix(float* matrix){
 
 inline void RenderGetProjectionMatrix(float* matrix){
     renderer->GetProjectionMatrix(matrix);
+}
+
+inline void RenderGetMVPMatrix(float* matrix){
+    renderer->GetMVPMatrix(matrix);
+}
+
+inline void RenderGetColor(float* color){
+    renderer->GetColor(color);
 }
 
 inline void RenderGetIntegerv(int pname, int* params){

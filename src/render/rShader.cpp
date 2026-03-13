@@ -27,6 +27,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 #include "rShader.h"
 #include "rUberShader.h"
+#include "rMSDFShader.h"
 #include "tConfiguration.h"
 #include "tConsole.h"
 #include "tDirectories.h"
@@ -488,6 +489,30 @@ void rShaderManager::LoadAll()
         tERR_WARN("Failed to load instanced uber shader");
     }
 
+    // Load MSDF font shader with embedded fallback
+    if (!LoadUberShaderWithFallback(shaders_[SHADER_MSDF],
+            "shaders/msdf.vert", "shaders/msdf.frag",
+            rMSDFShader::vertexSource, rMSDFShader::msdfFragmentSource))
+    {
+        tERR_WARN("Failed to load MSDF font shader");
+    }
+
+    // Load MTSDF font shader with embedded fallback
+    if (!LoadUberShaderWithFallback(shaders_[SHADER_MTSDF],
+            "shaders/msdf.vert", "shaders/mtsdf.frag",
+            rMSDFShader::vertexSource, rMSDFShader::mtsdfFragmentSource))
+    {
+        tERR_WARN("Failed to load MTSDF font shader");
+    }
+
+    // Load SDF font shader with embedded fallback
+    if (!LoadUberShaderWithFallback(shaders_[SHADER_SDF],
+            "shaders/msdf.vert", "shaders/sdf.frag",
+            rMSDFShader::vertexSource, rMSDFShader::sdfFragmentSource))
+    {
+        tERR_WARN("Failed to load SDF font shader");
+    }
+
     loaded_ = true;
 }
 
@@ -538,6 +563,19 @@ rShader* rShaderManager::Get(const char* name)
              strcmp(name, "instanced_lit") == 0)
     {
         return &shaders_[SHADER_UBER_INSTANCED];
+    }
+    // MSDF font shaders
+    else if (strcmp(name, "msdf") == 0)
+    {
+        return &shaders_[SHADER_MSDF];
+    }
+    else if (strcmp(name, "mtsdf") == 0)
+    {
+        return &shaders_[SHADER_MTSDF];
+    }
+    else if (strcmp(name, "sdf") == 0)
+    {
+        return &shaders_[SHADER_SDF];
     }
 
     return nullptr;

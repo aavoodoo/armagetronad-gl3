@@ -128,6 +128,9 @@ public:
     {
         SHADER_UBER,              // Main uber shader (replaces colored, textured, lit)
         SHADER_UBER_INSTANCED,    // Instanced uber shader (for batched cycles)
+        SHADER_MSDF,              // MSDF font shader (RGB distance field)
+        SHADER_MTSDF,             // MTSDF font shader with outline support (RGBA)
+        SHADER_SDF,               // Single-channel SDF font shader
         SHADER_COUNT
     };
 

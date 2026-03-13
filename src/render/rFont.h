@@ -305,5 +305,8 @@ rTextField & rTextField::SetColor( tColor const & color )
 //! Reloads the font (in case the resolution or font type changes)
 void sr_ReloadFont(void);
 
+//! Debug: render font atlas texture as overlay (controlled by SHOW_FONT_ATLAS console var)
+void sr_RenderFontAtlas(void);
+
 #endif
 

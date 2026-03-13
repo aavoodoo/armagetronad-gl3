@@ -1000,6 +1000,14 @@ void gl3Renderer::GetProjectionMatrix(float* matrix)
     memcpy(matrix, projectionStack_.Get(), 16 * sizeof(float));
 }
 
+void gl3Renderer::GetColor(float* color)
+{
+    color[0] = currentColor_[0];
+    color[1] = currentColor_[1];
+    color[2] = currentColor_[2];
+    color[3] = currentColor_[3];
+}
+
 void gl3Renderer::GetIntegerv(int pname, int* params)
 {
     // Return our shader-supported clip plane count
