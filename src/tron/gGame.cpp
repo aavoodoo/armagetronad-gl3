@@ -114,7 +114,7 @@ static gTutorialBase * sg_tutorial = NULL;
 
 #ifndef DEDICATED
 #include "rSDL.h"
-#include <SDL_thread.h>
+// SDL_thread.h is included via SDL.h in rSDL.h
 
 #ifdef DEBUG
 #ifndef WIN32
@@ -832,6 +832,7 @@ static gCycle *Cycle(int id){
 #endif
 
 #include "rRender.h"
+#include "rFrameLifecycle.h"
 
 
 
@@ -1380,15 +1381,6 @@ void RenderAllViewports(eGrid *grid){
     if (sr_glOut){
         sr_ResetRenderState();
 
-        // enable distance based fog
-        /*
-        glFogi( GL_FOG_MODE, GL_EXP );
-        glFogf( GL_FOG_DENSITY, .01/gArena::SizeMultiplier() );
-        GLfloat black[3]={0,0,0};
-        glFogfv( GL_FOG_COLOR, black );
-        glEnable( GL_FOG );
-        */
-
         const tList<eCamera>& cameras = grid->Cameras();
         for (int i=cameras.Len()-1;i>=0;i--){
 	    	if (!cameras(i)->RenderInCockpit()) {
@@ -1437,17 +1429,16 @@ void Render(eGrid *grid, REAL time, bool swap=true){
             rSysDep::ClearGL();
         }
 
-        static bool lastMoviePack=sg_MoviePack();
-        if(lastMoviePack!=sg_MoviePack())
-        {
-            lastMoviePack=sg_MoviePack();
-            rDisplayList::ClearAll();
-        }
+        // Initialize all render subsystems for this frame
+        rBeginFrame();
 
         RenderAllViewports(grid);
 
         sr_ResetRenderState(true);
         gLogo::Display();
+
+        // Finalize frame statistics
+        rEndFrame();
 
         if (swap){
             rSysDep::SwapGL();
@@ -4556,12 +4547,12 @@ bool gGame::GameLoop(bool input){
 
             if (!su_HandleEvent(tEvent, false))
                 switch (tEvent.type){
-                case SDL_MOUSEBUTTONDOWN:
+                case SDL_EVENT_MOUSE_BUTTON_DOWN:
                     break;
-                case SDL_KEYDOWN:
-                    switch (tEvent.key.keysym.sym){
+                case SDL_EVENT_KEY_DOWN:
+                    switch (tEvent.key.key){
 
-                    case(27):
+                    case(SDLK_ESCAPE):
                                     //                                case('q'):
                                     st_ToDo(&ingame_menu);
                         break;

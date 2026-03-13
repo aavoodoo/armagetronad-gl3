@@ -34,9 +34,10 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "tList.h"
 #include "rGL.h"
 #include "rGLuintObject.h"
+#include "rSDL.h"
 #include <list>
 
-struct SDL_Surface;
+// SDL_Surface is forward declared or typedef'd in rSDL.h
 
 //! class organizing textures into groups (very crudely...)
 class rTextureGroups

@@ -362,10 +362,10 @@ tHeapBase *eHalfEdge::Heap() const
 void ePath::Render()  // renders the last found path
 {
 #ifndef DEDICATED
-    glDisable(GL_TEXTURE_2D);
-    glDisable(GL_LIGHTING);
+    RenderDisableState(GL_TEXTURE_2D);
+    RenderDisableState(GL_LIGHTING);
 
-    glColor4f(1,0,0,1);
+    Color(1,0,0,1);
 
     BeginLineStrip();
     for (int i = positions.Len()-1; i>=0; i--)
@@ -375,7 +375,7 @@ void ePath::Render()  // renders the last found path
     }
     RenderEnd();
 
-    glColor4f(1,1,0,1);
+    Color(1,1,0,1);
 
     BeginLineStrip();
     if (current >= 0 && positions.Len() > 0)

@@ -29,6 +29,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "gCycle.h"
 #include "nConfig.h"
 #include "rModel.h"
+#include "rCycleRenderer.h"
 //#include "eTess.h"
 #include "eGrid.h"
 #include "rTexture.h"
@@ -68,6 +69,10 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #ifndef DEDICATED
 #define DONTDOIT
 #include "rRender.h"
+#include "rRenderConfig.h"
+#include "rStaticMesh.h"
+#include "rGeometryCollector.h"
+#include "rWallGeometryCollector.h"
 #endif
 
 // TODO: get rid of this
@@ -100,6 +105,13 @@ static tSettingItem< REAL > sg_minDropIntervalConf( "CYCLE_MIN_WALLDROP_INTERVAL
 #ifdef DEDICATED
 static bool sg_predictWalls=true;
 static tSettingItem< bool > sg_predictWallsConf( "PREDICT_WALLS", sg_predictWalls );
+#endif
+
+#ifndef DEDICATED
+// New optimized wall renderer with separated static/streaming buffers
+// Eliminates cache thrashing from begin segments and reduces vertex bandwidth
+static bool sg_useNewWallRenderer = true;
+static tSettingItem<bool> sg_useNewWallRendererConf("USE_NEW_WALL_RENDERER", sg_useNewWallRenderer);
 #endif
 
 //  *****************************************************************
@@ -146,12 +158,12 @@ void gCycle::PrivateSettings()
     c_per  =&c_er;
 }
 
-// sound speed divisor
-static REAL sg_speedCycleSound=15;
+// sound speed divisor (non-static for access from engine sound code)
+REAL sg_speedCycleSound=15;
 static nSettingItem<REAL> c_ss("CYCLE_SOUND_SPEED",
                                sg_speedCycleSound);
 
-static REAL sg_speedCycleSoundMach=0.1f;
+REAL sg_speedCycleSoundMach=0.1f;
 static tSettingItem<REAL> c_ssm("CYCLE_SOUND_MACH",
                                sg_speedCycleSoundMach);
 
@@ -264,18 +276,37 @@ void gTextureCycle::ProcessImage(SDL_Surface *im)
 {
 #ifndef DEDICATED
     // blend transparent texture parts with cycle color
-    tVERIFY(im->format->BytesPerPixel == 4);
+    tVERIFY(AA_GetSurfaceBytesPerPixel(im) == 4);
     GLubyte R=int(color_.r_*255);
     GLubyte G=int(color_.g_*255);
     GLubyte B=int(color_.b_*255);
 
     GLubyte *pixels =reinterpret_cast<GLubyte *>(im->pixels);
 
+    // Determine byte offsets based on surface format
+    // If Rmask == 0x000000ff, format is RGBA (R in lowest byte)
+    // Otherwise, format is likely BGRA (B in lowest byte)
+    int rOffset, gOffset, bOffset;
+    if (AA_GetSurfaceRmask(im) == 0x000000ff)
+    {
+        // RGBA format
+        rOffset = 0;
+        gOffset = 1;
+        bOffset = 2;
+    }
+    else
+    {
+        // BGRA format (common on little-endian systems)
+        rOffset = 2;
+        gOffset = 1;
+        bOffset = 0;
+    }
+
     for(int i=im->w*im->h-1;i>=0;i--){
         GLubyte alpha=pixels[4*i+3];
-        pixels[4*i  ] = (alpha * pixels[4*i  ] + (255-alpha)*R) >> 8;
-        pixels[4*i+1] = (alpha * pixels[4*i+1] + (255-alpha)*G) >> 8;
-        pixels[4*i+2] = (alpha * pixels[4*i+2] + (255-alpha)*B) >> 8;
+        pixels[4*i+rOffset] = (alpha * pixels[4*i+rOffset] + (255-alpha)*R) >> 8;
+        pixels[4*i+gOffset] = (alpha * pixels[4*i+gOffset] + (255-alpha)*G) >> 8;
+        pixels[4*i+bOffset] = (alpha * pixels[4*i+bOffset] + (255-alpha)*B) >> 8;
         pixels[4*i+3] = 255;
     }
 #endif
@@ -292,11 +323,16 @@ void gTextureCycle::OnSelect(bool enforce){
             G*=.7;
             B*=.7;
         }
-        glColor3f(R,G,B);
+        // Set vertex color and material properties to player/team color
+        // Note: Do NOT enable GL_COLOR_MATERIAL here - the rendering code calls
+        // Color(1,1,1) after Select(), which would override the vertex color.
+        // Instead, rely on material diffuse being set correctly (used by GL3 shader
+        // when uColorMaterial is false).
+        Color(R,G,B);
         GLfloat color[4]={R,G,B,1};
 
-        glMaterialfv(GL_FRONT_AND_BACK,GL_SPECULAR,color);
-        glMaterialfv(GL_FRONT_AND_BACK,GL_DIFFUSE,color);
+        RenderMaterial(GL_FRONT_AND_BACK,GL_SPECULAR,color);
+        RenderMaterial(GL_FRONT_AND_BACK,GL_DIFFUSE,color);
     }
 #endif
 }
@@ -2250,7 +2286,7 @@ public:
 private:
     virtual void Render( eCamera const * camera )
     {
-        cycle_->displayList_.RenderAll( camera, cycle_ );
+        cycle_->wallsCache_.RenderAll( camera, cycle_ );
     }
 
     virtual bool Timestep( REAL currentTime )
@@ -2262,7 +2298,7 @@ private:
 
         Move( cycle_->Position(), lastTime, currentTime );
 
-        return !cycle_->Alive() && !cycle_->displayList_.Walls();
+        return !cycle_->Alive() && !cycle_->wallsCache_.Walls();
     }
 
     tJUST_CONTROLLED_PTR< gCycle > cycle_;
@@ -4003,7 +4039,7 @@ public:
             cp[i] = (1 - factor) * cp[i] + factor * target.cp[i];
         }
     }
-    void toGl() const { glColor3f(cp[0], cp[1], cp[2]); }
+    void toGl() const { Color(cp[0], cp[1], cp[2]); }
 
     static const Colour white;
     static const Colour black;
@@ -4050,17 +4086,17 @@ bool LagOMeterRenderer::drawTriangle(eCoord loc, int winding, REAL lag, int inc)
         eCoord oldOuter = loc + directions.get(winding - inc) * lag;
         eCoord d = outer - oldOuter;
         outer = oldOuter + d * (-oldOuter.y / d.y);
-        glVertex2f(outer.x, outer.y);
+        Vertex(outer.x, outer.y);
         return true;
     } else {
-        glVertex2f(outer.x, outer.y);
+        Vertex(outer.x, outer.y);
         if (lag > delay) {
             if (drawTriangle(loc + directions.get(winding + inc) * delay, winding + inc, lag - delay, inc)) return true;
         } else {
             outer = loc + directions.get(winding + inc) * lag;
-            glVertex2f(outer.x, outer.y);
+            Vertex(outer.x, outer.y);
         }
-        glVertex2f(loc.x, loc.y);
+        Vertex(loc.x, loc.y);
         return false;
     }
 }
@@ -4096,18 +4132,18 @@ public:
         BeginLineStrip();
         //Colour::black.toGl();
         color.toGl();
-        glVertex2f(inner.x, inner.y);
+        Vertex(inner.x, inner.y);
 
 
-        glVertex2f(midle.x, midle.y);
+        Vertex(midle.x, midle.y);
 
         Colour::black.toGl();
-        glVertex2f(outer.x, outer.y);
+        Vertex(outer.x, outer.y);
         RenderEnd();
     }
     void render() {
         //return; // disable, for now
-        glShadeModel(GL_SMOOTH);
+        // Note: RenderShadeModel removed - always smooth shading in GL3 renderer
         line(-1);
         line(0);
         line(1);
@@ -4137,24 +4173,56 @@ static void dir_eWall_select()
     }
 }
 
-gCycleWallsDisplayListManager::gCycleWallsDisplayListManager()
+gCycleWallsRenderCache::gCycleWallsRenderCache()
     : wallList_(0)
-    , wallsWithDisplayList_(0)
-    , wallsWithDisplayListMinDistance_(0)
-    , wallsInDisplayList_(0)
+    , cachedWalls_(0)
+    , cachedWallsMinDistance_(0)
+    , cachedWallCount_(0)
+    , lastStableThreshold_(0)
+    , useNewRenderer_(sg_useNewWallRenderer)
 {
+    if (useNewRenderer_)
+    {
+        geometryCollector_ = std::make_unique<rWallGeometryCollector>();
+    }
 }
 
-gCycleWallsDisplayListManager::~gCycleWallsDisplayListManager()
+gCycleWallsRenderCache::~gCycleWallsRenderCache()
 {
     while(wallList_)
         wallList_->Remove();
-    while(wallsWithDisplayList_)
-        wallsWithDisplayList_->Remove();
+    while(cachedWalls_)
+        cachedWalls_->Remove();
 }
 
+void gCycleWallsRenderCache::Clear( int /*inhibit*/ )
+{
+    if ( staticMesh_ )
+    {
+        staticMesh_->Invalidate();
+    }
+    if ( geometryCollector_ )
+    {
+        geometryCollector_->InvalidateStaticBuffer();
+    }
+}
 
-bool gCycleWallsDisplayListManager::CannotHaveList( REAL distance, gCycle const * cycle )
+void gCycleWallsRenderCache::InvalidateStreaming()
+{
+    // Streaming buffer is always cleared each frame, no action needed
+}
+
+void gCycleWallsRenderCache::InvalidateStatic()
+{
+    if ( geometryCollector_ )
+    {
+        geometryCollector_->InvalidateStaticBuffer();
+    }
+    // Also clear legacy cache
+    Clear(0);
+}
+
+bool gCycleWallsRenderCache::CannotCache( REAL distance, gCycle const * cycle )
 {
     return
             ( !cycle->Alive() && gCycle::WallsStayUpDelay() >= 0 && se_GameTime()-cycle->DeathTime()-gCycle::WallsStayUpDelay() > 0 ) 
@@ -4164,11 +4232,11 @@ bool gCycleWallsDisplayListManager::CannotHaveList( REAL distance, gCycle const 
             ( cycle->ThisWallsLength() > 0 && cycle->GetDistance() - cycle->ThisWallsLength() > distance );
 }
 
-void gCycleWallsDisplayListManager::RenderAllWithDisplayList( eCamera const * camera, gCycle * cycle )
+void gCycleWallsRenderCache::RenderCachedWalls( eCamera const * camera, gCycle * cycle )
 {
     dir_eWall_select();
 
-    glDisable(GL_CULL_FACE);
+    RenderDisableState(GL_CULL_FACE);
     
     gNetPlayerWall * run = 0;
     // transfer walls with display list into their list
@@ -4178,7 +4246,7 @@ void gCycleWallsDisplayListManager::RenderAllWithDisplayList( eCamera const * ca
     while( run )
     {
         gNetPlayerWall * next = run->Next();
-        if ( run->CanHaveDisplayList() )
+        if ( run->CanBeCached() )
         {
             wallsWithPossibleDisplayList++;
         }
@@ -4194,89 +4262,102 @@ void gCycleWallsDisplayListManager::RenderAllWithDisplayList( eCamera const * ca
         run = next;
     }
 
-    // clear display list if needed
+    // clear display list/static mesh if needed
     bool tailExpired=false;
-    if ( CannotHaveList( wallsWithDisplayListMinDistance_, cycle ) )
+    if ( CannotCache( cachedWallsMinDistance_, cycle ) )
     {
         tailExpired=true;
-        displayList_.Clear(0);
+        Clear(0);
     }
-    // check if enough new walls are present to warrant altering the display list
+    // check if enough new walls are present to warrant altering the cache
     else if ( wallsWithPossibleDisplayList >= 3 ||
-         wallsWithPossibleDisplayList * 5 > wallsInDisplayList_ )
+         wallsWithPossibleDisplayList * 5 > cachedWallCount_ )
     {
-        // yes? Ok, rebuild the list in this case, too
-        displayList_.Clear(0);
+        // yes? Ok, rebuild the cache in this case, too
+        Clear(0);
     }
 
-    // call display list
-    if ( displayList_.Call() )
+    // Modern VBO path: check if static mesh is built and valid
+    if ( staticMesh_ && staticMesh_->IsBuilt() )
     {
+        sr_SetTextureEnabled(true);
+        staticMesh_->Render();
         return;
     }
 
-    // remove and render walls without display list
-    run = wallsWithDisplayList_;
+    // remove walls that no longer belong in the cached set
+    run = cachedWalls_;
     while( run )
     {
         gNetPlayerWall * next = run->Next();
-        if ( !run->CanHaveDisplayList() || ( tailExpired && wallsWithDisplayListMinDistance_ >= run->BegPos() ) )
+        if ( !run->CanBeCached() || ( tailExpired && cachedWallsMinDistance_ >= run->BegPos() ) )
         {
             run->Insert( wallList_ );
         }
         run = next;
     }
 
+    // move walls that can be cached into the cached set
     if ( wallsWithPossibleDisplayList > 0 )
     {
         run = wallList_;
         while( run )
         {
             gNetPlayerWall * next = run->Next();
-            if ( run->CanHaveDisplayList() )
+            if ( run->CanBeCached() )
             {
-                run->Insert( wallsWithDisplayList_ );
-            
-                // clear the wall's own display list, it will no longer be needed
-                run->ClearDisplayList(0, -1);
+                run->Insert( cachedWalls_ );
+
+                // clear the wall's own inhibition, it's now in the cached set
+                run->InvalidateCache(0, -1);
             }
-        
+
             run = next;
         }
     }
 
-    if ( !wallsWithDisplayList_ )
+    if ( !cachedWalls_ )
     {
         return;
     }
 
-    // fill display list
-    rDisplayListFiller filler( displayList_ );
-
-    if ( rDisplayList::IsRecording() )
+    // VBO path: collect geometry into static mesh
+    if ( !staticMesh_ )
     {
-        wallsWithDisplayListMinDistance_ = 1E+30;
-        wallsInDisplayList_ = 0;
-
-        // bookkeeping of walls in the display list
-        run = wallsWithDisplayList_;
-        while( run )
-        {
-            gNetPlayerWall * next = run->Next();
-            if ( run->BegPos() < wallsWithDisplayListMinDistance_ )
-            {
-                wallsWithDisplayListMinDistance_ = run->BegPos();
-            }
-            wallsInDisplayList_++;
-            run = next;
-        }
+        staticMesh_ = std::make_unique<rStaticMesh>();
     }
 
-    // render walls with display list
-    RenderAll( camera, cycle, wallsWithDisplayList_ );
+    // Bookkeeping
+    cachedWallsMinDistance_ = 1E+30;
+    cachedWallCount_ = 0;
+    run = cachedWalls_;
+    while( run )
+    {
+        gNetPlayerWall * next = run->Next();
+        if ( run->BegPos() < cachedWallsMinDistance_ )
+        {
+            cachedWallsMinDistance_ = run->BegPos();
+        }
+        cachedWallCount_++;
+        run = next;
+    }
+
+    // Collect geometry into static mesh
+    {
+        rGeometryCollectionScope collector( *staticMesh_ );
+        sr_SetTextureEnabled(true);
+        RenderAll( camera, cycle, cachedWalls_ );
+    }
+
+    // Render the newly built mesh
+    if ( staticMesh_->IsBuilt() )
+    {
+        sr_SetTextureEnabled(true);
+        staticMesh_->Render();
+    }
 }
 
-void gCycleWallsDisplayListManager::RenderAll( eCamera const * camera, gCycle * cycle, gNetPlayerWall * list )
+void gCycleWallsRenderCache::RenderAll( eCamera const * camera, gCycle * cycle, gNetPlayerWall * list )
 {
     if( !list )
     {
@@ -4286,7 +4367,7 @@ void gCycleWallsDisplayListManager::RenderAll( eCamera const * camera, gCycle * 
     // first, render all lines
     sr_DepthOffset(true);
     if ( rTextureGroups::TextureMode[rTextureGroups::TEX_WALL] != 0 )
-        glDisable(GL_TEXTURE_2D);
+        RenderDisableState(GL_TEXTURE_2D);
     
     gNetPlayerWall * run = list;
     while( run )
@@ -4299,7 +4380,7 @@ void gCycleWallsDisplayListManager::RenderAll( eCamera const * camera, gCycle * 
     RenderEnd();
     sr_DepthOffset(false);
     if ( rTextureGroups::TextureMode[rTextureGroups::TEX_WALL] != 0 )
-        glEnable(GL_TEXTURE_2D);
+        RenderEnableState(GL_TEXTURE_2D);
     
     run = list;
     while( run )
@@ -4312,13 +4393,124 @@ void gCycleWallsDisplayListManager::RenderAll( eCamera const * camera, gCycle * 
     RenderEnd();
 }
 
-void gCycleWallsDisplayListManager::RenderAll( eCamera const * camera, gCycle * cycle )
+void gCycleWallsRenderCache::RenderAll( eCamera const * camera, gCycle * cycle )
 {
-    // render everything you can with a display list
-    RenderAllWithDisplayList( camera, cycle );
+    // Route to new or legacy renderer based on configuration
+    if ( useNewRenderer_ && geometryCollector_ )
+    {
+        RenderAllNew( camera, cycle );
+        return;
+    }
+
+    // Legacy path: render everything you can with VBO cache
+    RenderCachedWalls( camera, cycle );
 
     // then, render the rest
     RenderAll( camera, cycle, wallList_ );
+}
+
+// SEGLEN and gBEG_LEN are defined in gWall.cpp, declare them here
+extern REAL gBEG_LEN;
+#define SEGLEN 2.5
+
+void gCycleWallsRenderCache::RenderAllNew( eCamera const * camera, gCycle * cycle )
+{
+    if ( !cycle || !geometryCollector_ )
+    {
+        return;
+    }
+
+    // Set flag to indicate new renderer is active
+    // This suppresses InvalidateCache for begin segments in gWall.cpp
+    gWall_SetNewRendererActive(true);
+
+    dir_eWall_select();
+    RenderDisableState(GL_CULL_FACE);
+
+    // Calculate stable threshold: segments below this are fully stable
+    REAL currentDistance = cycle->GetDistance();
+    REAL stableThreshold = rWallGeometryCollector::CalculateStableThreshold(
+        currentDistance, SEGLEN, gBEG_LEN);
+
+    // Check if we need to rebuild static buffer
+    // (either first frame, or stable threshold moved significantly)
+    bool needStaticRebuild = geometryCollector_->StaticBufferNeedsRebuild();
+
+    // Check for wall expiration invalidating static cache
+    if ( CannotCache( cachedWallsMinDistance_, cycle ) )
+    {
+        geometryCollector_->InvalidateStaticBuffer();
+        needStaticRebuild = true;
+    }
+
+    // Begin frame collection
+    geometryCollector_->BeginFrame();
+
+    // Collect geometry from all walls
+    // Using combined wall list (both cached and non-cached for new renderer)
+    gNetPlayerWall* allWalls = wallList_;
+
+    // Also include walls that were previously cached
+    // (In new renderer we manage all walls uniformly)
+    gNetPlayerWall* run = cachedWalls_;
+    while( run )
+    {
+        gNetPlayerWall * next = run->Next();
+        // Move back to main list for uniform processing
+        run->Insert( wallList_ );
+        run = next;
+    }
+
+    // Now collect geometry from all walls
+    // The walls will add themselves to static or streaming buffers
+    // based on whether they contain begin segments
+    run = wallList_;
+    while( run )
+    {
+        gNetPlayerWall * next = run->Next();
+
+        // Check for expired walls
+        if ( cycle->ThisWallsLength() > 0 &&
+             cycle->GetDistance() - cycle->MaxWallsLength() > run->EndPos() )
+        {
+            run->Remove();
+        }
+        else
+        {
+            // Collect this wall's geometry
+            // Note: The wall rendering now happens via geometry collection
+            // rather than immediate mode rendering
+            run->RenderList( true, static_cast<gNetPlayerWall::gWallRenderMode>(
+                gNetPlayerWall::gWallRenderMode_Lines | gNetPlayerWall::gWallRenderMode_Quads),
+                geometryCollector_.get() );
+        }
+
+        run = next;
+    }
+
+    // End frame and upload to GPU
+    geometryCollector_->EndFrame();
+
+    // Render collected geometry
+    // First lines pass
+    sr_DepthOffset(true);
+    if ( rTextureGroups::TextureMode[rTextureGroups::TEX_WALL] != 0 )
+        RenderDisableState(GL_TEXTURE_2D);
+
+    geometryCollector_->Render(true, false);  // lines only
+
+    sr_DepthOffset(false);
+    if ( rTextureGroups::TextureMode[rTextureGroups::TEX_WALL] != 0 )
+        RenderEnableState(GL_TEXTURE_2D);
+
+    // Then quads pass
+    geometryCollector_->Render(false, true);  // quads only
+
+    // Update bookkeeping
+    lastStableThreshold_ = stableThreshold;
+
+    // Clear new renderer flag
+    gWall_SetNewRendererActive(false);
 }
 
 void gCycle::Render(const eCamera *cam){
@@ -4360,50 +4552,16 @@ void gCycle::Render(const eCamera *cam){
     if (Alive()){
         //con << "Drawing cycle at " << pos << '\n';
 
-#ifdef DEBUG
-        /*     {
-        	   gDestination *l = destinationList;
-        	   glDisable(GL_LIGHTING);
-        	   glColor3f(1,1,1);
-        	   while(l){
-        	   if (l == currentDestination)
-        	   glColor3f(0,1,0);
-
-        	   glBegin(GL_LINES);
-        	   glVertex3f(l->position.x, l->position.y, 0);
-        	   glVertex3f(l->position.x, l->position.y, 100);
-        	   glEnd();
-
-        	   if (l == currentDestination)
-        	   glColor3f(0,1,1);
-
-        	   l=l->next;
-        	   }
-        	   } */
-#endif
-
-        GLfloat color[4]={1,1,1,1};
-        static GLfloat lposa[4] = { 320, 240, 200,0};
-        static GLfloat lposb[4] = { -240, -100, 200,0};
-        static GLfloat lighta[4] = { 1, .7, .7, 1 };
-        static GLfloat lightb[4] = { .7, .7, 1, 1 };
-
-        glMaterialfv(GL_FRONT_AND_BACK,GL_SPECULAR,color);
-        glMaterialfv(GL_FRONT_AND_BACK,GL_DIFFUSE,color);
-
-        glLightfv(GL_LIGHT0, GL_DIFFUSE, lighta);
-        glLightfv(GL_LIGHT0, GL_SPECULAR, lighta);
-        glLightfv(GL_LIGHT0, GL_POSITION, lposa);
-        glLightfv(GL_LIGHT1, GL_DIFFUSE, lightb);
-        glLightfv(GL_LIGHT1, GL_SPECULAR, lightb);
-        glLightfv(GL_LIGHT1, GL_POSITION, lposb);
+        // Set up standard cycle lighting (two lights: red/blue)
+        rSetupCycleLighting();
+        rSetupCycleMaterial();
 
 
         ModelMatrix();
-        glPushMatrix();
+        PushMatrix();
         eCoord p = PredictPosition();
-        glTranslatef(p.x,p.y,0);
-        glScalef(.5f,.5f,.5f);
+        TranslateMatrix(p.x,p.y,0);
+        ScaleMatrix(.5f,.5f,.5f);
 
 
         eCoord ske(1,skew);
@@ -4413,26 +4571,26 @@ void gCycle::Render(const eCamera *cam){
                          {-dir.y,dir.x,0,0},
                          {0,0,1,0},
                          {0,0,0,1}};
-        glMultMatrixf(&m[0][0]);
+        MultMatrix(m);
 
-        glPushMatrix();
-        //glTranslatef(-1.84,0,0);
+        PushMatrix();
+        //TranslateMatrix(-1.84,0,0);
         if (!mp)
-            glTranslatef(-1.5,0,0);
+            TranslateMatrix(-1.5,0,0);
 
-        glPushMatrix();
+        PushMatrix();
 
         GLfloat sk[4][4]={{1,0,0,0},
                           {0,ske.x,ske.y,0},
                           {0,-ske.y,ske.x,0},
                           {0,0,0,1}};
 
-        glMultMatrixf(&sk[0][0]);
+        MultMatrix(sk);
 
 
-        glEnable(GL_LIGHT0);
-        glEnable(GL_LIGHT1);
-        glEnable(GL_LIGHTING);
+        RenderEnableState(GL_LIGHT0);
+        RenderEnableState(GL_LIGHT1);
+        RenderEnableState(GL_LIGHTING);
 
 
 
@@ -4444,18 +4602,18 @@ void gCycle::Render(const eCamera *cam){
             ModelMatrix();
             if ( !blinking )
             {
-                glPushMatrix();
+                PushMatrix();
                 customTexture->Select();
-                glColor3f(1,1,1);
+                Color(1,1,1);
                 customModel->Render();
-                glPopMatrix();
+                PopMatrix();
             }
 
-            glPopMatrix();
-            glTranslatef(-1.5,0,0);
+            PopMatrix();
+            TranslateMatrix(-1.5,0,0);
         }
         else{
-            glEnable(GL_TEXTURE_2D);
+            RenderEnableState(GL_TEXTURE_2D);
 
             ModelMatrix();
 
@@ -4466,8 +4624,8 @@ void gCycle::Render(const eCamera *cam){
 
                 wheelTex->Select();
                 
-                glPushMatrix();
-                glTranslatef(0,0,.73);
+                PushMatrix();
+                TranslateMatrix(0,0,.73);
                 
                 GLfloat mr[4][4]={{rotationRearWheel.x,0,rotationRearWheel.y,0},
                                   {0,1,0,0},
@@ -4475,26 +4633,26 @@ void gCycle::Render(const eCamera *cam){
                                   {0,0,0,1}};
                 
                 
-                glMultMatrixf(&mr[0][0]);
+                MultMatrix(mr);
                 
                 rear->Render();
-                glPopMatrix();
+                PopMatrix();
 
-                glPushMatrix();
-                glTranslatef(1.84,0,.43);
+                PushMatrix();
+                TranslateMatrix(1.84,0,.43);
 
                 GLfloat mf[4][4]={{rotationFrontWheel.x,0,rotationFrontWheel.y,0},
                                   {0,1,0,0},
                                   {-rotationFrontWheel.y,0,rotationFrontWheel.x,0},
                                   {0,0,0,1}};
                 
-                glMultMatrixf(&mf[0][0]);
+                MultMatrix(mf);
 
                 front->Render();
-                glPopMatrix();
+                PopMatrix();
             }
             
-            glPopMatrix();
+            PopMatrix();
         }
 
 
@@ -4503,19 +4661,19 @@ void gCycle::Render(const eCamera *cam){
         ModelMatrix();
 
         /*
-          glDisable(GL_TEXTURE_GEN_S);
-          glDisable(GL_TEXTURE_GEN_T);
-          glDisable(GL_TEXTURE_GEN_Q);
-          glDisable(GL_TEXTURE_GEN_R);
+          RenderDisableState(GL_TEXTURE_GEN_S);
+          RenderDisableState(GL_TEXTURE_GEN_T);
+          RenderDisableState(GL_TEXTURE_GEN_Q);
+          RenderDisableState(GL_TEXTURE_GEN_R);
         */
 
-        glDisable(GL_LIGHT0);
-        glDisable(GL_LIGHT1);
-        glDisable(GL_LIGHTING);
+        RenderDisableState(GL_LIGHT0);
+        RenderDisableState(GL_LIGHT1);
+        RenderDisableState(GL_LIGHTING);
 
-        //glDisable(GL_TEXTURE);
-        glDisable(GL_TEXTURE_2D);
-        glColor3f(1,1,1);
+        //RenderDisableState(GL_TEXTURE);
+        RenderDisableState(GL_TEXTURE_2D);
+        Color(1,1,1);
 
         {
             bool renderPyramid = false;
@@ -4553,27 +4711,27 @@ void gCycle::Render(const eCamera *cam){
                                  {0,0,1,0},
                                  {0,0,1,1}};
 
-                glPushMatrix();
+                PushMatrix();
 
-                glMultMatrixf(&m[0][0]);
-                glScalef(.5,.5,.5);
+                MultMatrix(m);
+                ScaleMatrix(.5,.5,.5);
 
 
                 BeginTriangles();
 
-                glColor4f( colorPyramid.r_,colorPyramid.g_,colorPyramid.b_, alpha );
-                glVertex3f(0,0,3);
-                glVertex3f(0,1,4.5);
-                glVertex3f(0,-1,4.5);
+                Color( colorPyramid.r_,colorPyramid.g_,colorPyramid.b_, alpha );
+                Vertex(0,0,3);
+                Vertex(0,1,4.5);
+                Vertex(0,-1,4.5);
 
-                glColor4f( colorPyramid.r_ * .7f,colorPyramid.g_ * .7f,colorPyramid.b_ * .7f, alpha );
-                glVertex3f(0,0,3);
-                glVertex3f(1,0,4.5);
-                glVertex3f(-1,0,4.5);
+                Color( colorPyramid.r_ * .7f,colorPyramid.g_ * .7f,colorPyramid.b_ * .7f, alpha );
+                Vertex(0,0,3);
+                Vertex(1,0,4.5);
+                Vertex(-1,0,4.5);
 
                 RenderEnd();
 
-                glPopMatrix();
+                PopMatrix();
             }
         }
 
@@ -4610,8 +4768,8 @@ void gCycle::Render(const eCamera *cam){
 #else			
             glProgramLocalParameter4fARB(GL_FRAGMENT_PROGRAM_ARB, 0, 0, 0, verletSpeed_ * verletSpeed_, 0);
 #endif
-            glPushAttrib(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT); // blend func and depth mask. Efficient or not, glPushAttrib/glPopAttrib is a quick way to manage state.
-            glEnable(GL_FRAGMENT_PROGRAM_ARB); // doesn't check if it exists...
+            RenderPushAttrib(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT); // blend func and depth mask. Efficient or not, glPushAttrib/glPopAttrib is a quick way to manage state.
+            RenderEnableState(GL_FRAGMENT_PROGRAM_ARB); // doesn't check if it exists...
 
             const unsigned sensors = 32; // actually one more
             const double mul = 0.25 * M_PI / sensors;
@@ -4636,33 +4794,33 @@ void gCycle::Render(const eCamera *cam){
                 array[i][9] = 0.125;
             }
 
-            glPushMatrix();
-            glLoadIdentity();
+            PushMatrix();
+            IdentityMatrix();
 
-            glMatrixMode(GL_TEXTURE);
-            glPushMatrix();
-            glTranslatef(0, 0, 1);
+            TexMatrix();
+            PushMatrix();
+            TranslateMatrix(0, 0, 1);
 
-            glBlendFunc(GL_ONE, GL_ONE);
-            glDepthMask(GL_FALSE);
+            RenderBlendFunc(GL_ONE, GL_ONE);
+            RenderDepthMask(false);
 
-            glColor3fv(reinterpret_cast<GLfloat *>(&color_)); // 8-)
-            glEnableClientState(GL_VERTEX_ARRAY);
-            glEnableClientState(GL_TEXTURE_COORD_ARRAY);
+            Color(color_.r_, color_.g_, color_.b_);
+            RenderEnableClientState(GL_VERTEX_ARRAY);
+            RenderEnableClientState(GL_TEXTURE_COORD_ARRAY);
 
-            glInterleavedArrays(GL_T2F_V3F, 0, array);
-            glDrawArrays(GL_TRIANGLE_FAN, 0, sensors+2);
+            RenderInterleavedArrays(GL_T2F_V3F, 0, array);
+            RenderDrawArrays(GL_TRIANGLE_FAN, 0, sensors+2);
 
-            glDisableClientState(GL_VERTEX_ARRAY);
-            glDisableClientState(GL_TEXTURE_COORD_ARRAY);
+            RenderDisableClientState(GL_VERTEX_ARRAY);
+            RenderDisableClientState(GL_TEXTURE_COORD_ARRAY);
 
-            glDisable(GL_FRAGMENT_PROGRAM_ARB);
+            RenderDisableState(GL_FRAGMENT_PROGRAM_ARB);
 
-            glPopMatrix();
-            glMatrixMode(GL_MODELVIEW);
+            PopMatrix();
+            ModelMatrix();
 
-            glPopMatrix();
-            glPopAttrib();
+            PopMatrix();
+            RenderPopAttrib();
         }
 #endif // USE_HEADLIGHT
         // Name
@@ -4676,28 +4834,28 @@ void gCycle::Render(const eCamera *cam){
 
         REAL h=0;//se_cameraZ*.005+.03;
 
-        glEnable(GL_CULL_FACE);
+        RenderEnableState(GL_CULL_FACE);
 
         if(!blinking && sr_floorDetail>rFLOOR_GRID && rTextureGroups::TextureMode[rTextureGroups::TEX_FLOOR]>0 && sr_alphaBlend){
-            glColor3f(0,0,0);
+            Color(0,0,0);
             cycle_shad.Select();
             BeginQuads();
-            glTexCoord2f(0,1);
-            glVertex3f(-.6,.4,h);
+            TexCoord(0,1);
+            Vertex(-.6,.4,h);
 
-            glTexCoord2f(1,1);
-            glVertex3f(-.6,-.4,h);
+            TexCoord(1,1);
+            Vertex(-.6,-.4,h);
 
-            glTexCoord2f(1,0);
-            glVertex3f(2.1,-.4,h);
+            TexCoord(1,0);
+            Vertex(2.1,-.4,h);
 
-            glTexCoord2f(0,0);
-            glVertex3f(2.1,.4,h);
+            TexCoord(0,0);
+            Vertex(2.1,.4,h);
 
             RenderEnd();
         }
 
-        glDisable(GL_CULL_FACE);
+        RenderDisableState(GL_CULL_FACE);
 
         // sr_laggometer;
 
@@ -4706,7 +4864,7 @@ void gCycle::Render(const eCamera *cam){
 
         REAL l=Lag();
 
-        glPopMatrix();
+        PopMatrix();
 
         h = cam ? cam->CameraZ()*.005+.03 : 0;
 
@@ -4714,66 +4872,66 @@ void gCycle::Render(const eCamera *cam){
         if(sg_laggometerUseOld) {
             if (sn_GetNetState() != nSTANDALONE && sr_laggometer && f*l>.5) {
                 //&& owner!=::sn_myNetID){
-                glPushMatrix();
+                PushMatrix();
 
-                glColor3f(1,1,1);
-                //glDisable(GL_TEXTURE);
-                glDisable(GL_TEXTURE_2D);
+                Color(1,1,1);
+                //RenderDisableState(GL_TEXTURE);
+                RenderDisableState(GL_TEXTURE_2D);
 
-                glTranslatef(0,0,h);
-                //glScalef(.5*f,.5*f,.5*f);
+                TranslateMatrix(0,0,h);
+                //ScaleMatrix(.5*f,.5*f,.5*f);
 
                 // compensate for the .5 scaling further up
                 f *= 2 * sg_laggometerScale;
 
-                glScalef(f,f,f);
+                ScaleMatrix(f,f,f);
 
                 // move the sr_laggometer ahead a bit
                 if (!sr_predictObjects || sn_GetNetState()==nSERVER)
-                    glTranslatef(l,0,0);
+                    TranslateMatrix(l,0,0);
 
 
                 BeginLineLoop();
 
 
-                glVertex2f(-l,-l);
-                glVertex2f(0,0);
-                glVertex2f(-l,l);
+                Vertex(-l,-l);
+                Vertex(0,0);
+                Vertex(-l,l);
                 REAL delay = GetTurnDelay();
                 if(l> 2*delay){
-                    glVertex2f(-2*l+delay,delay);
-                    glVertex2f(-2*l+2*delay,0);
-                    glVertex2f(-2*l+delay,-delay);
+                    Vertex(-2*l+delay,delay);
+                    Vertex(-2*l+2*delay,0);
+                    Vertex(-2*l+delay,-delay);
                 }
                 else if (l>delay){
-                    glVertex2f(-2*l+delay,delay);
-                    glVertex2f(-l,2*delay-l);
-                    glVertex2f(-l,-(2*delay-l));
-                    glVertex2f(-2*l+delay,-delay);
+                    Vertex(-2*l+delay,delay);
+                    Vertex(-l,2*delay-l);
+                    Vertex(-l,-(2*delay-l));
+                    Vertex(-2*l+delay,-delay);
                 }
 
                 RenderEnd();
-                glPopMatrix();
+                PopMatrix();
             }
         } else
 #endif
         {
-            glPushMatrix();
+            PushMatrix();
 
-            //glDisable(GL_TEXTURE);
-            glDisable(GL_TEXTURE_2D);
+            //RenderDisableState(GL_TEXTURE);
+            RenderDisableState(GL_TEXTURE_2D);
 
-            glTranslatef(0,0,h);
-            //glScalef(.5*f,.5*f,.5*f);
+            TranslateMatrix(0,0,h);
+            //ScaleMatrix(.5*f,.5*f,.5*f);
 
             // compensate for the .5 scaling further up
             f *= 2 * sg_laggometerScale;
 
-            glScalef(f,f,f);
+            ScaleMatrix(f,f,f);
 
             // move the sr_laggometer back a bit
             if (sr_predictObjects || sn_GetNetState()==nSERVER) {
-                glTranslatef(-l,0,0);
+                TranslateMatrix(-l,0,0);
             }
 
             if (f*l>sg_laggometerThreshold) {
@@ -4784,11 +4942,11 @@ void gCycle::Render(const eCamera *cam){
                 gLaggometer::AxesIndicator(this).render();
             }
 
-            glPopMatrix();
+            PopMatrix();
         }
         sr_DepthOffset(false);
 
-        glPopMatrix();
+        PopMatrix();
 
     }
 }
@@ -4799,23 +4957,23 @@ void gCycle::Render2D(tCoord scale) const {
         alpha -= 2 * (se_GameTime() - DeathTime());
         if(alpha <= 0) return;
     }
-    glColor4f(color_.r_, color_.g_, color_.b_, alpha);
+    Color(color_.r_, color_.g_, color_.b_, alpha);
     eCoord pos = PredictPosition(), dir = Direction();
     // tCoord p = pos;
-    glPushMatrix();
+    PushMatrix();
     GLfloat m[16] = {
                         scale.x * dir.x, scale.y * dir.y, 0, 0,
                         -scale.x * dir.y, scale.y * dir.x, 0, 0,
                         0, 0, 1, 0,
                         pos.x, pos.y, 0, 1
                     };
-    glMultMatrixf(m);
-    glBegin(GL_TRIANGLES);
-    glVertex2f(.5, 0);
-    glVertex2f(-.5, .5);
-    glVertex2f(-.5, -.5);
-    glEnd();
-    glPopMatrix();
+    MultMatrix(m);
+    BeginTriangles();
+    Vertex(.5, 0);
+    Vertex(-.5, .5);
+    Vertex(-.5, -.5);
+    RenderEnd();
+    PopMatrix();
 }
 
 static REAL fadeOutNameAfter = 5.0f;	/* 0: never show, < 0 always show */
@@ -4846,12 +5004,12 @@ void gCycle::RenderName( const eCamera* cam ) {
     if ( !cam->RenderingMain() ) return; // no name in mirrored image
     if ( !showOwnName && cam->Player() == this->player ) return; // don't show own name
 
-    glPushMatrix();
+    PushMatrix();
     /* position sign above center of cycle */
-    glTranslatef(0.8, 0, 2.0);
-    glGetFloatv(GL_MODELVIEW_MATRIX, modelviewMatrix);
-    glGetFloatv(GL_PROJECTION_MATRIX, projectionMatrix);
-    glPopMatrix();
+    TranslateMatrix(0.8, 0, 2.0);
+    RenderGetModelviewMatrix(modelviewMatrix);
+    RenderGetProjectionMatrix(projectionMatrix);
+    PopMatrix();
 
     /* get coordinates of sign */
     x = modelviewMatrix[12];
@@ -4901,14 +5059,14 @@ void gCycle::RenderName( const eCamera* cam ) {
     }
 
     ModelMatrix();
-    glPushMatrix();
-    glLoadIdentity();
+    PushMatrix();
+    IdentityMatrix();
 
     ProjMatrix();
-    glPushMatrix();
-    glLoadIdentity();
+    PushMatrix();
+    IdentityMatrix();
 
-    glTranslatef(xp, yp, 0.);
+    TranslateMatrix(xp, yp, 0.);
     if(doname) {
         rTextField::SetBlendColor(tColor(1,1,1,alpha));
         tColoredString name;
@@ -4924,10 +5082,10 @@ void gCycle::RenderName( const eCamera* cam ) {
     cycleCockpit.Render();
 
     ProjMatrix();
-    glPopMatrix();
+    PopMatrix();
 
     ModelMatrix();
-    glPopMatrix();
+    PopMatrix();
 }
 
 
@@ -4943,12 +5101,12 @@ bool gCycle::RenderCockpitFixedBefore(bool){
          REAL d=1.25-rd;
          d*=8;
          if (d<0) d=0;
-         glColor3f(d,d/2,d/4);
-         glDisable(GL_TEXTURE_2D);
-         glDisable(GL_TEXTURE);
-         glDisable(GL_DEPTH_TEST);
+         Color(d,d/2,d/4);
+         RenderDisableState(GL_TEXTURE_2D);
+         RenderDisableState(GL_TEXTURE);
+         RenderDisableState(GL_DEPTH_TEST);
          glRectf(-1,-1,1,1);
-         glColor4f(1,1,1,rd*(2-rd/2));
+         Color(1,1,1,rd*(2-rd/2));
          DisplayText(0,0,.05,.15,"You have been deleted.");
          return false;
       }

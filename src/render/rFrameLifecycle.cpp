@@ -1,0 +1,76 @@
+/*
+
+*************************************************************************
+
+ArmageTron -- Just another Tron Lightcycle Game in 3D.
+Copyright (C) 2000  Manuel Moos (manuel@moosnet.de)
+
+**************************************************************************
+
+This program is free software; you can redistribute it and/or
+modify it under the terms of the GNU General Public License
+as published by the Free Software Foundation; either version 2
+of the License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program; if not, write to the Free Software
+Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
+
+***************************************************************************
+
+*/
+
+#include "rFrameLifecycle.h"
+
+#ifndef DEDICATED
+
+#include "rRenderStats.h"
+#include "rRenderQueue.h"
+#include "rSkyFloorRenderer.h"
+#include "rEffectsRenderer.h"
+#include "rCycleRenderer.h"
+#include "rHUDRenderer.h"
+#include "rZoneRenderer.h"
+
+//=============================================================================
+// Frame lifecycle implementation
+//=============================================================================
+
+void rBeginFrame()
+{
+    // Reset performance statistics first
+    rRenderStats::Instance().BeginFrame();
+
+    // Initialize render queue for batched geometry
+    rRenderQueue::Instance().BeginFrame();
+
+    // Initialize subsystem renderers
+    rSkyFloorBeginFrame();
+    rEffectsRendererBeginFrame();
+    rCycleRendererBeginFrame();
+    rHUDRendererBeginFrame();
+    rZoneRendererBeginFrame();
+}
+
+void rEndFrame()
+{
+    // Execute all queued geometry through the render queue
+    rRenderQueue::Instance().Execute();
+
+    // Finalize performance statistics
+    rRenderStats::Instance().EndFrame();
+}
+
+#else // DEDICATED
+
+// Stub implementations for dedicated server
+
+void rBeginFrame() {}
+void rEndFrame() {}
+
+#endif // DEDICATED

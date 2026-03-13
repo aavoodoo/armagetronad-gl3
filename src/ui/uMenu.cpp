@@ -61,6 +61,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #ifndef DEDICATED
 #include "rRender.h"
 #include "rSDL.h"
+#include "rSpriteBatch.h"
 #endif
 
 #include <vector>
@@ -252,8 +253,8 @@ void uMenu::OnEnter(){
 
                 switch (tEvent.type)
                 {
-                case SDL_KEYDOWN:
-                    if ( tEvent.key.keysym.sym == SDLK_UNKNOWN )
+                case SDL_EVENT_KEY_DOWN:
+                    if ( tEvent.key.key == SDLK_UNKNOWN )
                     {
                         // don't repeat unknown syms. They come from multi-key compositions and
                         // don't send keyup events when released.
@@ -263,7 +264,7 @@ void uMenu::OnEnter(){
                     memcpy( &tEventRepeat, &tEvent, sizeof( SDL_Event ) );
                     nextrepeat = tSysTimeFloat() + repeatdelay;
                     break;
-                case SDL_KEYUP:
+                case SDL_EVENT_KEY_UP:
                     localRepeat = s_globalRepeat = false;
                     repeatrate = repeatrateStart;
                     break;
@@ -377,7 +378,7 @@ void uMenu::OnEnter(){
                           ,text_height*titlefac,
                           title,sr_fontMenuTitle,0);
 
-            glDisable(GL_TEXTURE_2D);
+            RenderDisableState(GL_TEXTURE_2D);
             //glDisable(GL_TEXTURE);
             Color(1,.2,.2,.5);
             if (YPos(0)<menuBot+smallborder && (int(tSysTimeFloat()))%2)
@@ -395,7 +396,7 @@ void uMenu::OnEnter(){
             if ( items[selected]->DisplayHelp( disphelp, menuBot, helpAlpha ) )
             {
                 if (sr_alphaBlend)
-                    glColor4f(1,.8,.8, helpAlpha );
+                    Color(1,.8,.8, helpAlpha);
                 else
                     Color(helpAlpha,
                           .8*helpAlpha,
@@ -432,11 +433,11 @@ void uMenu::HandleEvent( SDL_Event event )
     {
         // int newSelected = -1;
         switch (event.type){
-        case SDL_KEYDOWN:
+        case SDL_EVENT_KEY_DOWN:
         {
             if (!disphelp)
                 lastkey=tSysTimeFloat();
-            switch (event.key.keysym.sym){
+            switch (event.key.key){
 
             case(SDLK_ESCAPE):
                 s_globalRepeat = false;
@@ -616,8 +617,13 @@ void uMenu::GenericBackground(REAL top){
                 lastTime = time;
 
                 RenderEnd();
-                glColor4f(0, 0, 0, alpha);
-                glRectf(-1,-1,1,top);
+                Color(0, 0, 0, alpha);
+                BeginQuads();
+                Vertex(-1, -1);
+                Vertex(1, -1);
+                Vertex(1, top);
+                Vertex(-1, top);
+                RenderEnd();
             }
         }
         catch ( ... )
@@ -889,80 +895,72 @@ void uMenuItemString::Render(REAL x,REAL y,
 bool uMenuItemString::Event(SDL_Event &e){
 #ifndef DEDICATED
     bool ret =  false;
-    if (e.type==SDL_KEYDOWN) {
+    if (e.type==SDL_EVENT_KEY_DOWN) {
         ret=true;
-#if SDL_VERSION_ATLEAST(2,0,0)
-        SDL_Keysym &c  = e.key.keysym;
-        SDL_Keymod mod = static_cast<SDL_Keymod>(c.mod);
-#else
-        SDL_keysym &c = e.key.keysym;
-        SDLMod mod    = c.mod;
-#endif
+        // SDL3: keysym structure removed, access key/mod directly
+        SDL_Keymod mod = e.key.mod;
+        SDL_Keycode sym = e.key.key;
         bool moveWordLeft, moveWordRight, deleteWordLeft, deleteWordRight, moveBeginning, moveEnd, killForwards;
         moveWordLeft = moveWordRight = deleteWordLeft = deleteWordRight = moveBeginning = moveEnd = killForwards = false;
 
 #if defined (MACOSX)
         // For moving over/deleting words
-        if (mod & KMOD_ALT) {
-            if (c.sym == SDLK_LEFT) {
+        if (mod & SDL_SDL_KMOD_ALT) {
+            if (sym == SDLK_LEFT) {
                 moveWordLeft = true;
             }
-            else if (c.sym == SDLK_RIGHT) {
+            else if (sym == SDLK_RIGHT) {
                 moveWordRight = true;
             }
-            else if (c.sym == SDLK_DELETE) {
+            else if (sym == SDLK_DELETE) {
                 deleteWordRight = true;
             }
-            else if (c.sym == SDLK_BACKSPACE) {
+            else if (sym == SDLK_BACKSPACE) {
                 deleteWordLeft = true;
             }
         }
         // For moving to extremes of the line
-#if SDL_VERSION_ATLEAST(2,0,0)
-        else if (mod & KMOD_GUI) {
-#else
-        else if (mod & KMOD_META) {
-#endif
-            if (c.sym == SDLK_LEFT) {
+        else if (mod & SDL_SDL_KMOD_GUI) {
+            if (sym == SDLK_LEFT) {
                 moveBeginning = true;
             }
-            else if (c.sym == SDLK_RIGHT) {
+            else if (sym == SDLK_RIGHT) {
                 moveEnd = true;
             }
         }
         // Linux and Windows
 #else
         // Word operations
-        if (mod & KMOD_CTRL) {
-            if (c.sym == SDLK_LEFT) {
+        if (mod & SDL_KMOD_CTRL) {
+            if (sym == SDLK_LEFT) {
                 moveWordLeft = true;
             }
-            else if (c.sym == SDLK_RIGHT) {
+            else if (sym == SDLK_RIGHT) {
                 moveWordRight = true;
             }
-            else if (c.sym == SDLK_DELETE) {
+            else if (sym == SDLK_DELETE) {
                 deleteWordRight = true;
             }
-            else if (c.sym == SDLK_BACKSPACE) {
+            else if (sym == SDLK_BACKSPACE) {
                 deleteWordLeft = true;
             }
         }
-        else if (c.sym == SDLK_HOME) {
+        else if (sym == SDLK_HOME) {
             moveBeginning = true;
         }
-        else if (c.sym == SDLK_END) {
+        else if (sym == SDLK_END) {
             moveEnd = true;
         }
 #endif
         // "bash" keys
-        if (mod & KMOD_CTRL) {
-            if (c.sym == SDLK_a) {
+        if (mod & SDL_KMOD_CTRL) {
+            if (sym == SDLK_A) {
                 moveBeginning = true;
             }
-            else if (c.sym == SDLK_e) {
+            else if (sym == SDLK_E) {
                 moveEnd = true;
             }
-            else if (c.sym == SDLK_k) {
+            else if (sym == SDLK_K) {
                 killForwards = true;
             }
         }
@@ -989,36 +987,33 @@ bool uMenuItemString::Event(SDL_Event &e){
         else if (killForwards) {
             content->RemoveSubStr(realCursorPos,content->size()-realCursorPos);
         }
-        else if (c.sym == SDLK_LEFT) {
+        else if (sym == SDLK_LEFT) {
             if (realCursorPos > 0) {
                 while(((*content)[--realCursorPos]&0xc0) == 0x80) ;
             }
         }
-        else if (c.sym == SDLK_RIGHT) {
+        else if (sym == SDLK_RIGHT) {
             if ( realCursorPos < content->size() ) {
                 while(++realCursorPos < content->size() && ((*content)[realCursorPos]&0xc0) == 0x80) ;
             }
         }
-        else if (c.sym == SDLK_DELETE) {
+        else if (sym == SDLK_DELETE) {
             if (realCursorPos < content->size() ) {
                 content->RemoveSubStrUtf8(realCursorPos,1);
             }
         }
-        else if (c.sym == SDLK_BACKSPACE) {
+        else if (sym == SDLK_BACKSPACE) {
             if (realCursorPos > 0) {
                 realCursorPos -= content->RemoveSubStrUtf8(realCursorPos,-1);
             }
         }
-        else if (c.sym == SDLK_KP_ENTER || c.sym == SDLK_RETURN || c.sym == SDLK_UP || c.sym == SDLK_DOWN || c.sym == SDLK_ESCAPE ) {
+        else if (sym == SDLK_KP_ENTER || sym == SDLK_RETURN || sym == SDLK_UP || sym == SDLK_DOWN || sym == SDLK_ESCAPE ) {
             ret = false;
-//            c.sym = SDLK_DOWN;
+//            sym = SDLK_DOWN;
         }
 #ifdef MACOSX_XCODE
-#if SDL_VERSION_ATLEAST(2,0,0)
-        else if (c.sym == SDLK_v && mod & KMOD_GUI) {
-#else
-        else if (c.sym == SDLK_v && mod & KMOD_META) {
-#endif
+        // SDL3: Use SDL_KMOD_GUI for Command key on Mac
+        else if (sym == SDLK_V && mod & SDL_KMOD_GUI) {
             CFDataRef data;
             if (su_OSXPastePasteboardData(data)) {
                 const UInt8 *bytes = CFDataGetBytePtr(data);
@@ -1036,7 +1031,7 @@ bool uMenuItemString::Event(SDL_Event &e){
             }
         }
 #elif !defined(MACOSX)
-        else if (c.sym == SDLK_v && mod & KMOD_CTRL) {
+        else if (sym == SDLK_V && mod & SDL_KMOD_CTRL) {
             char *scrap = 0;
             int scraplen;
             static bool initialized_scrap = false;
@@ -1064,27 +1059,23 @@ bool uMenuItemString::Event(SDL_Event &e){
             }
         }
 #endif
-#if SDL_VERSION_ATLEAST(2,0,0)
         else
         {
             // only the top row of keys counts as unhandled
-            if(c.scancode >= SDL_SCANCODE_F1 && c.scancode <= SDL_SCANCODE_PAUSE)
+            // SDL3: c.scancode → e.key.scancode
+            if(e.key.scancode >= SDL_SCANCODE_F1 && e.key.scancode <= SDL_SCANCODE_PAUSE)
                 ret = false;
         }
     }
-    else if (e.type==SDL_TEXTINPUT) {
+    // SDL3: SDL_TEXTINPUT → SDL_EVENT_TEXT_INPUT
+    else if (e.type==SDL_EVENT_TEXT_INPUT) {
         ret = Insert(tString(e.text.text)); // just insert input text as utf8 string
     }
-    else if (e.type==SDL_TEXTEDITING) {
+    // SDL3: SDL_TEXTEDITING → SDL_EVENT_TEXT_EDITING
+    else if (e.type==SDL_EVENT_TEXT_EDITING) {
 //        fprintf(stderr, "text editing \"%s\", selected range (%d, %d)\n",
 //                e.edit.text, e.edit.start, e.edit.length);
     }
-#else
-        else {
-            ret = InsertChar(c.unicode);
-        }
-    }
-#endif
     if( realCursorPos > content->size()) {
         realCursorPos=content->size();
     }
@@ -1097,17 +1088,15 @@ bool uMenuItemString::Event(SDL_Event &e){
 
 void uMenuItemString::Select() {
 #ifndef DEDICATED
-#if SDL_VERSION_ATLEAST(2,0,0)
-    SDL_StartTextInput();
-#endif
+    // SDL3: SDL_StartTextInput takes window parameter
+    SDL_StartTextInput(sr_screen);
 #endif
 }
 
 void uMenuItemString::Deselect() {
 #ifndef DEDICATED
-#if SDL_VERSION_ATLEAST(2,0,0)
-    SDL_StopTextInput();
-#endif
+    // SDL3: SDL_StopTextInput takes window parameter
+    SDL_StopTextInput(sr_screen);
 #endif
 }
 
@@ -1409,8 +1398,8 @@ uMenuItemStringWithHistory::~uMenuItemStringWithHistory() {
 /// @returns true if the event was handled, false if it wasn't
 bool uMenuItemStringWithHistory::Event(SDL_Event &e){
 #ifndef DEDICATED
-    if (e.type==SDL_KEYDOWN &&
-            (e.key.keysym.sym==SDLK_UP && !m_Searchmode )){
+    if (e.type==SDL_EVENT_KEY_DOWN &&
+            (e.key.key==SDLK_UP && !m_Searchmode )){
         if (m_History.size() - 1 > m_HistoryPos)
         {
             if(m_HistoryPos == 0)  //the new entry... save it before overwriting it
@@ -1422,8 +1411,8 @@ bool uMenuItemStringWithHistory::Event(SDL_Event &e){
 
         return true;
     }
-    else if (e.type==SDL_KEYDOWN &&
-             (e.key.keysym.sym==SDLK_DOWN && !m_Searchmode)){
+    else if (e.type==SDL_EVENT_KEY_DOWN &&
+             (e.key.key==SDLK_DOWN && !m_Searchmode)){
         if (m_HistoryPos > 0)
         {
             m_HistoryPos--;
@@ -1433,7 +1422,7 @@ bool uMenuItemStringWithHistory::Event(SDL_Event &e){
 
         return true;
     }
-    else if (e.type==SDL_KEYDOWN && e.key.keysym.mod & KMOD_CTRL && e.key.keysym.sym == SDLK_r ) {
+    else if (e.type==SDL_EVENT_KEY_DOWN && e.key.mod & SDL_KMOD_CTRL && e.key.key == SDLK_R ) {
         m_Searchmode = true;
         if(m_HistoryPos == 0 && !content->empty()) {  //the new entry... save it before overwriting it
             m_History.front() = *content;
@@ -1445,16 +1434,16 @@ bool uMenuItemStringWithHistory::Event(SDL_Event &e){
         m_SearchFailing=false;
         return true;
     }
-    else if (e.type==SDL_KEYDOWN &&
-             (e.key.keysym.sym==SDLK_TAB && !m_Searchmode)){
+    else if (e.type==SDL_EVENT_KEY_DOWN &&
+             (e.key.key==SDLK_TAB && !m_Searchmode)){
         if(m_Completer != 0) {
             realCursorPos = m_Completer->Complete(*content, realCursorPos);
         }
 
         return true;
     }
-    else if (e.type==SDL_KEYDOWN && m_Searchmode) {
-        if(e.key.keysym.sym==SDLK_LEFT || e.key.keysym.sym==SDLK_RIGHT) {
+    else if (e.type==SDL_EVENT_KEY_DOWN && m_Searchmode) {
+        if(e.key.key==SDLK_LEFT || e.key.key==SDLK_RIGHT) {
             *content = m_History[m_HistoryPos];
             m_Searchmode = false;
             realCursorPos=0;
@@ -1653,8 +1642,8 @@ bool uMenu::IdleInput( bool processInput )
     {
         switch (event.type)
         {
-        case SDL_KEYDOWN:
-            switch (event.key.keysym.sym)
+        case SDL_EVENT_KEY_DOWN:
+            switch (event.key.key)
             {
             case(SDLK_ESCAPE):
                 s_globalRepeat = false;
@@ -1843,24 +1832,23 @@ void uAnimationPlayer::Render( tRectangle & drawArea )
     REAL xh = drawArea.GetHigh().x;
     REAL yh = drawArea.GetHigh().y;
 
-    glEnable(GL_ALPHA_TEST);
-    glDisable(GL_BLEND);
+    RenderEnableState(GL_ALPHA_TEST);
+    RenderDisableState(GL_BLEND);
     for( std::vector< rITexture * >::iterator iter = textures_.begin();
          iter != textures_.end(); ++iter )
     {
         (*iter)->Select(true);
-        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,
-                        GL_NEAREST);
+        RenderTexParameter(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
 
         bool end = ( iter+1 == textures_.end() );
         if ( end )
         {
-            glAlphaFunc(GL_GREATER,1-completion);
+            RenderAlphaFunc(GL_GREATER,1-completion);
 
         }
         else
         {
-            glAlphaFunc(GL_GREATER,0);
+            RenderAlphaFunc(GL_GREATER,0);
         }
 
         Color(1,1,1);
@@ -1875,7 +1863,7 @@ void uAnimationPlayer::Render( tRectangle & drawArea )
         Vertex(xh,yl);
         RenderEnd();
     }
-    glAlphaFunc(GL_GREATER,0);
+    RenderAlphaFunc(GL_GREATER,0);
 }
 
 #endif
@@ -1941,10 +1929,10 @@ bool uMenu::Message(const tOutput& message, const tOutput& interpretation, REAL 
         }
         while (  !quickexit &&
                  (to < 0 || tSysTimeFloat() < timeout)){
-            //while(  !quickexit && ( !su_GetSDLInput(tEvent) || tEvent.type!=SDL_KEYDOWN) &&
+            //while(  !quickexit && ( !su_GetSDLInput(tEvent) || tEvent.type!=SDL_EVENT_KEY_DOWN) &&
             //        (to < 0 || tSysTimeFloat() < timeout)){
-            if ( su_GetSDLInput(tEvent) && tEvent.type==SDL_KEYDOWN) {
-                switch (tEvent.key.keysym.sym) {
+            if ( su_GetSDLInput(tEvent) && tEvent.type==SDL_EVENT_KEY_DOWN) {
+                switch (tEvent.key.key) {
                 case SDLK_UP:
                     if (offset > 0)
                         offset -= 1;

@@ -377,8 +377,9 @@ void gServerMenu::HandleEvent( SDL_Event event )
     
     switch (event.type)
     {
-    case SDL_KEYDOWN:
-        switch (event.key.keysym.sym)
+    // SDL3: SDL_KEYDOWN → SDL_EVENT_KEY_DOWN, keysym.sym → key.key, SDLK_m → SDLK_M
+    case SDL_EVENT_KEY_DOWN:
+        switch (event.key.key)
         {
         case(SDLK_LEFT):
                         sg_sortKey = static_cast<nServerInfo::PrimaryKey>
@@ -392,7 +393,7 @@ void gServerMenu::HandleEvent( SDL_Event event )
             Update();
             return;
             break;
-        case(SDLK_m):
+        case(SDLK_M):
                         FriendsToggle();
             Update();
             return;
@@ -831,10 +832,11 @@ bool gBrowserMenuItem::Event( SDL_Event& event )
 #ifndef DEDICATED
     switch (event.type)
     {
-    case SDL_KEYDOWN:
-        switch (event.key.keysym.sym)
+    // SDL3: SDL_KEYDOWN → SDL_EVENT_KEY_DOWN, keysym.sym → key.key, SDLK_r → SDLK_R
+    case SDL_EVENT_KEY_DOWN:
+        switch (event.key.key)
         {
-        case SDLK_r:
+        case SDLK_R:
             {
                 static double lastRefresh = - 100; //!< the time of the last manual refresh
                 if ( tSysTimeFloat() - lastRefresh > 2.0 )
@@ -860,10 +862,11 @@ bool gServerMenuItem::Event( SDL_Event& event )
 #ifndef DEDICATED
     switch (event.type)
     {
-    case SDL_KEYDOWN:
-        switch (event.key.keysym.sym)
+    // SDL3: SDL_KEYDOWN → SDL_EVENT_KEY_DOWN, keysym.sym → key.key, SDLK_p → SDLK_P
+    case SDL_EVENT_KEY_DOWN:
+        switch (event.key.key)
         {
-        case SDLK_p:
+        case SDLK_P:
             continuePoll = true;
             if ( server && tSysTimeFloat() - lastPing_ > .5f )
             {
@@ -878,7 +881,7 @@ bool gServerMenuItem::Event( SDL_Event& event )
         default:
             break;
         }
-        switch (event.key.keysym.sym)
+        switch (event.key.key)
         {
         case SDLK_KP_PLUS:
         case SDLK_PLUS:
@@ -902,7 +905,7 @@ bool gServerMenuItem::Event( SDL_Event& event )
 
             return true;
             break;
-        case SDLK_b:
+        case SDLK_B:
             if ( server )
             {
                 if (favorite_ ) {
@@ -1100,9 +1103,10 @@ bool gServerFilterMenuItem::Event( SDL_Event& event )
     bool update = false; // do we need to update the server list?
     bool ret = false; // have we handled the event?
 
-    if (event.type==SDL_KEYDOWN)
+    // SDL3: SDL_KEYDOWN → SDL_EVENT_KEY_DOWN, keysym.sym → key.key
+    if (event.type==SDL_EVENT_KEY_DOWN)
     {
-        switch (event.key.keysym.sym)
+        switch (event.key.key)
         {
         case(SDLK_ESCAPE):
             // escape clears the filter

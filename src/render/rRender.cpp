@@ -79,5 +79,15 @@ void rRenderer::ChangeFlags(int before, int after) const{
 
 }
 
+#ifndef DEDICATED
+void sr_InitRenderer(bool /*useGL3*/)
+{
+    // Clean up any existing renderer
+    sr_RendererCleanup();
+
+    // Always use GL3 renderer
+    sr_gl3RendererInit();
+}
+#endif
 
 

@@ -43,7 +43,12 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 // and we don't want the SDL extension definitions, they conflict with GLEW.
 #define NO_SDL_GLEXT
 
+// SDL3 uses different header path
+#ifdef HAVE_SDL3
+#include <SDL3/SDL_opengl.h>
+#else
 #include <SDL_opengl.h>
+#endif
 
 // GLU
 #ifdef __APPLE__

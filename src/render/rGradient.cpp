@@ -26,6 +26,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 */
 
 #include "rGradient.h"
+#include "rRender.h"
 #include "tError.h"
 
 #include <deque>
@@ -123,7 +124,8 @@ void rGradient::DrawAt(tCoord const &where) {
 #ifndef DEDICATED
     GetColor(GetGradientPt(where)).Apply();
     if(m_tex.Valid()) {
-        glTexCoord2f((where.x-m_origin.x)/m_dimensions.x/m_texScale.x, (m_origin.y-where.y)/m_dimensions.y/m_texScale.y);
+        // Use renderer's TexCoord for GL3 compatibility (not raw glTexCoord2f)
+        TexCoord((where.x-m_origin.x)/m_dimensions.x/m_texScale.x, (m_origin.y-where.y)/m_dimensions.y/m_texScale.y);
     }
 #endif
 }
@@ -192,7 +194,7 @@ void rGradient::BeginDraw() {
     if(m_tex.Valid()) {
         m_tex.Select();
     } else {
-        glDisable(GL_TEXTURE_2D);
+        RenderDisableState(GL_TEXTURE_2D);
     }
 #endif
 }

@@ -1690,18 +1690,18 @@ void eCamera::Render(){
     //  eEdge::UpdateVisAll(id);
 #endif
 
-    glMatrixMode(GL_PROJECTION);
-    glLoadIdentity();
-    glMatrixMode(GL_MODELVIEW);
-    glLoadIdentity();
+    ProjMatrix();
+    IdentityMatrix();
+    ModelMatrix();
+    IdentityMatrix();
 
     if(CenterCockpitFixedBefore()){
-	    glMatrixMode(GL_PROJECTION);
-		if (mirrorView_) glScalef(-1,1,1);
+	    ProjMatrix();
+		if (mirrorView_) ScaleMatrix(-1,1,1);
         vp->Perspective(fov,zNear,1E+20,se_cameraEyeDistance/2.);
 
-        glMatrixMode(GL_MODELVIEW);
-        gluLookAt(0,
+        ModelMatrix();
+        LookAt(0,
                   0,
                   0,
 
@@ -1712,7 +1712,7 @@ void eCamera::Render(){
                   top.x,top.y,
                   1);
 
-        glTranslatef(-pos.x,-pos.y,-z);
+        TranslateMatrix(-pos.x,-pos.y,-z);
 
         bool draw_center=((CenterPos()-pos).NormSquared()>1 ||
                           fabs(CenterZ() - z)>1);
@@ -1726,7 +1726,7 @@ void eCamera::Render(){
             zNear = .1;
 
         if(se_cameraEyeDistance) {
-            glColorMask(se_cameraEye1Color & 1, se_cameraEye1Color & 2, se_cameraEye1Color & 4, GL_TRUE);
+            RenderColorMask((se_cameraEye1Color & 1) != 0, (se_cameraEye1Color & 2) != 0, (se_cameraEye1Color & 4) != 0, true);
         }
         grid->Render( this, id, zNear );
 
@@ -1737,15 +1737,15 @@ void eCamera::Render(){
         }
 
         if(se_cameraEyeDistance) {
-            glClear(GL_DEPTH_BUFFER_BIT);
-            glColorMask(se_cameraEye2Color & 1, se_cameraEye2Color & 2, se_cameraEye2Color & 4, GL_TRUE);
-            glMatrixMode(GL_PROJECTION);
-            glLoadIdentity();
-            glMatrixMode(GL_MODELVIEW);
-            glLoadIdentity();
+            RenderClear(false, true, false);
+            RenderColorMask((se_cameraEye2Color & 1) != 0, (se_cameraEye2Color & 2) != 0, (se_cameraEye2Color & 4) != 0, true);
+            ProjMatrix();
+            IdentityMatrix();
+            ModelMatrix();
+            IdentityMatrix();
 
-			glMatrixMode(GL_PROJECTION);
-			if (mirrorView_) glScalef(-1,1,1);
+			ProjMatrix();
+			if (mirrorView_) ScaleMatrix(-1,1,1);
             vp->Perspective(fov,zNear,1E+20,-se_cameraEyeDistance/2.);
 
 #ifdef DUNNOWHATTHISISSUPPOSEDTODO
@@ -1757,8 +1757,8 @@ void eCamera::Render(){
             }
 #endif
 
-            glMatrixMode(GL_MODELVIEW);
-            gluLookAt(0,
+            ModelMatrix();
+            LookAt(0,
                       0,
                       0,
 
@@ -1769,7 +1769,7 @@ void eCamera::Render(){
                       top.x,top.y,
                       1);
 
-            glTranslatef(-pos.x,-pos.y,-z);
+            TranslateMatrix(-pos.x,-pos.y,-z);
 
             draw_center=((CenterPos()-pos).NormSquared()>1 ||
                          fabs(CenterZ() - z)>1);
@@ -1789,7 +1789,7 @@ void eCamera::Render(){
             {
                 zNear = 0.0001f;
             }
-            glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+            RenderColorMask(true, true, true, true);
         }
 
         if (c) c->RenderCockpitVirtual();

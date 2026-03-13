@@ -48,6 +48,9 @@ libtools_a_SOURCES = ${tools_extra} tools/tVersion.cpp tools/tVersion.h tTrueVer
 	tools/tMemStack.cpp tools/tMemStack.h tools/tReferenceHolder.h \
     tools/tRing.cpp tools/tRing.h tools/tSafePTR.cpp\
 	tools/tSafePTR.h tools/tString.cpp tools/tString.h tools/tSysTime.cpp tools/tSysTime.h tools/tToDo.cpp tools/tToDo.h\
+	tools/tPlatform.h tools/tPlatformTypes.h tools/tPlatform.cpp \
+	tools/tPlatformSDL.h tools/tPlatformSDL.cpp \
+	tools/tPlatformNull.h tools/tPlatformNull.cpp \
 	tools/tException.cpp tools/tException.h\
 	tools/tRecorder.cpp tools/tRecorder.h\
 	tools/tRecorderInternal.cpp tools/tRecorderInternal.h\
@@ -71,6 +74,7 @@ libtools_a_SOURCES = ${tools_extra} tools/tVersion.cpp tools/tVersion.h tTrueVer
 	tools/tStatFile.cpp tools/tStatFile.h\
 	tools/tStatEntry.h tools/tStatEntry.cpp\
 	tools/tRectangle.h tools/tRectangle.cpp \
+	tools/tRectPacker.h \
 	tools/tPlayList.h tools/tPlayList.cpp\
 	tools/tDecorator.h tools/tDecorator.cpp\
 	tools/tMutex.h tools/tMutex.cpp\
@@ -120,6 +124,10 @@ libengine_a_SOURCES=engine/eAdvWall.cpp engine/eAdvWall.h engine/eAuthentication
 	engine/sound/sdl_mixer/eChannelSDLMixer.h \
 	engine/sound/sdl_mixer/eMusicTrackSDLMixer.cpp \
 	engine/sound/sdl_mixer/eMusicTrackSDLMixer.h \
+	engine/sound/eAudioInterface.h \
+	engine/sound/eAudioMiniaudio.cpp \
+	engine/sound/eChannelMiniaudio.h \
+	engine/sound/eChannelMiniaudio.cpp \
 	engine/eEventNotification.h engine/eEventNotification.cpp \
 	engine/eLagCompensation.cpp engine/eLagCompensation.h \
 	engine/eSoundMixer.h engine/eSoundMixer.cpp \
@@ -138,11 +146,41 @@ render_extra=
 endif
 
 librender_a_SOURCES=${render_extra} render/rConsole.cpp render/rConsoleGraph.cpp render/rConsole.h render/rFont.cpp\
-	render/rFont.h render/rGL.cpp render/rGL.h render/rGLEW.h render/rGLRender.cpp render/rModel.cpp render/rModel.h render/rRender.cpp\
-        render/rDisplayList.h render/rDisplayList.cpp \
+	render/rFont.h render/rGL.cpp render/rGL.h render/rGLEW.h render/rModel.cpp render/rModel.h render/rRender.cpp\
 	render/rRender.h render/rScreen.cpp render/rScreen.h render/rSDL.h render/rSysdep.cpp render/rSysdep.h\
 	render/rTexture.cpp render/rTexture.h render/rViewport.cpp render/rViewport.h render/rColor.h render/rGradient.cpp render/rGradient.h \
-	render/rTextureRenderTarget.cpp render/rTextureRenderTarget.h render/rGLuintObject.cpp render/rGLuintObject.h
+	render/rTextureRenderTarget.cpp render/rTextureRenderTarget.h render/rGLuintObject.cpp render/rGLuintObject.h \
+	render/rWindow.h render/rWindow.cpp render/rGLContext.h \
+	render/rWindowSDL.h render/rWindowSDL.cpp render/rWindowNull.h \
+	render/rRenderState.h render/rRenderState.cpp \
+	render/rFontInterface.h render/rFontSTB.h render/rFontSTB.cpp \
+	render/rMatrixStack.h render/rMatrixStack.cpp \
+	render/rShader.h render/rShader.cpp \
+	render/rBufferManager.h render/rBufferManager.cpp \
+	render/rGL3Render.h render/rGL3Render.cpp \
+	render/rSpriteBatch.h render/rSpriteBatch.cpp \
+	render/rRenderConfig.h \
+	render/rModelMesh.h render/rModelMesh.cpp \
+	render/rStaticMesh.h render/rStaticMesh.cpp \
+	render/rGeometryCollector.h render/rGeometryCollector.cpp \
+	render/rInstancedMesh.h render/rInstancedMesh.cpp \
+	render/rPackedVertex.h \
+	render/rWallGeometryBuffer.h \
+	render/rWallGeometryBufferGL3.h render/rWallGeometryBufferGL3.cpp \
+	render/rWallGeometryCollector.h render/rWallGeometryCollector.cpp \
+	render/rVertex.h \
+	render/rRenderBucket.h render/rRenderBucket.cpp \
+	render/rRenderQueue.h render/rRenderQueue.cpp \
+	render/rRenderStateCache.h render/rRenderStateCache.cpp \
+	render/rStreamBuffer.h render/rStreamBuffer.cpp \
+	render/rUberShader.h \
+	render/rRenderStats.h render/rRenderStats.cpp \
+	render/rSkyFloorRenderer.h render/rSkyFloorRenderer.cpp \
+	render/rZoneRenderer.h render/rZoneRenderer.cpp \
+	render/rEffectsRenderer.h render/rEffectsRenderer.cpp \
+	render/rCycleRenderer.h render/rCycleRenderer.cpp \
+	render/rHUDRenderer.h render/rHUDRenderer.cpp \
+	render/rFrameLifecycle.h render/rFrameLifecycle.cpp
 
 libtron_a_SOURCES=tron/gAIBase.cpp tron/gAIBase.h tron/gAICharacter.cpp tron/gAICharacter.h tron/gArena.cpp tron/gArena.h\
 	tron/gArmagetron.cpp tron/gCamera.cpp tron/gCamera.h tron/gCycle.cpp tron/gCycle.h tron/gCycleMovement.cpp\
@@ -194,7 +232,11 @@ libtron_a_SOURCES +=\
 	tron/gWinZone.h            tron/gWinZone.cpp
 endif
 
-libui_a_SOURCES=ui/uInput.cpp ui/uInput.h ui/uInputQueue.cpp ui/uInputQueue.h ui/uMenu.cpp ui/uMenu.h
+libui_a_SOURCES=ui/uInput.cpp ui/uInput.h ui/uInputQueue.cpp ui/uInputQueue.h ui/uMenu.cpp ui/uMenu.h \
+	ui/uEvent.h ui/uEventSDL.h ui/uEventSDL.cpp \
+	ui/uInputInterface.h ui/uInputProvider.cpp \
+	ui/uInputProviderSDL.h ui/uInputProviderSDL.cpp \
+	ui/uInputProviderNull.h
 
 if OS_X_TOOLKIT
 if !BUILDDEDICATED
@@ -213,9 +255,9 @@ endif
 libtools_a_CPPFLAGS = -iquote @srcdir@/thirdparty/binreloc
 libtools_a_CXXFLAGS  =$(AM_CXXFLAGS) $(CXXFLAGS_OURFILES) -iquote @srcdir@/tools -iquote @srcdir@/tools/values -iquote @srcdir@/resource -iquote @srcdir@/thirdparty/mathexpr -iquote @srcdir@/thirdparty/utf8 -iquote @srcdir@/protobuf -iquote protobuf
 libnetwork_a_CXXFLAGS=$(libtools_a_CXXFLAGS)  -iquote @srcdir@/network
-librender_a_CXXFLAGS =$(libtools_a_CXXFLAGS)  -iquote @srcdir@/render
+librender_a_CXXFLAGS =$(libtools_a_CXXFLAGS)  -iquote @srcdir@/render -iquote @srcdir@/thirdparty/stb
 libui_a_CXXFLAGS     =$(librender_a_CXXFLAGS) -iquote @srcdir@/ui -iquote @srcdir@/thirdparty/shttpd -iquote @srcdir@/thirdparty/scrap
-libengine_a_CXXFLAGS =$(libui_a_CXXFLAGS)     -iquote @srcdir@/network -iquote @srcdir@/engine -iquote @srcdir@/engine/sound -iquote @srcdir@/engine/sound/sdl_mixer
+libengine_a_CXXFLAGS =$(libui_a_CXXFLAGS)     -iquote @srcdir@/network -iquote @srcdir@/engine -iquote @srcdir@/engine/sound -iquote @srcdir@/engine/sound/sdl_mixer -iquote @srcdir@/thirdparty/miniaudio
 libtron_a_CXXFLAGS   =$(libengine_a_CXXFLAGS) -iquote @srcdir@/thirdparty/particles -iquote @srcdir@/tron -iquote @srcdir@/tron/cockpit -iquote @srcdir@/tron/zone
 
 if OS_X_TOOLKIT

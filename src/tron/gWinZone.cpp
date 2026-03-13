@@ -36,6 +36,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "eTeam.h"
 #include "ePlayer.h"
 #include "rRender.h"
+#include "rZoneRenderer.h"
 #include "nConfig.h"
 #include "tString.h"
 #include "rScreen.h"
@@ -461,8 +462,28 @@ void gZone::Render( const eCamera * cam )
 
     color_.a_ *= sg_zoneAlpha * sg_zoneAlphaServer;
 
+    bool useAlpha = sr_alphaBlend ? !sg_zoneAlphaToggle : sg_zoneAlphaToggle;
+
+    // Use batched rendering if enabled
+    if (sr_useBatchedZones)
+    {
+        REAL r = Radius();
+        // Calculate rotation angle from rotation_ vector
+        REAL rotationAngle = atan2(rotation_.y, rotation_.x);
+
+        rZoneRenderMode mode =
+            useAlpha ? rZoneRenderMode::Filled : rZoneRenderMode::Wireframe;
+
+        rSubmitCircularZone(static_cast<float>(pos.x), static_cast<float>(pos.y),
+                            static_cast<float>(r), static_cast<float>(sg_zoneBottom),
+                            static_cast<float>(sg_zoneHeight), static_cast<float>(rotationAngle),
+                            color_.r_, color_.g_, color_.b_, color_.a_, sg_zoneSegments, mode);
+        return;
+    }
+
+    // Legacy immediate mode rendering
     ModelMatrix();
-    glPushMatrix();
+    PushMatrix();
 
     REAL seglen = 2 * M_PI / sg_zoneSegments * sg_zoneSegLength;
 
@@ -472,28 +493,19 @@ void gZone::Render( const eCamera * cam )
                      {0,0,sg_zoneHeight,0},
                      {pos.x,pos.y,sg_zoneBottom,1}};
 
-    glMultMatrixf(&m[0][0]);
+    MultMatrix(m);
 
     color_.Apply();
 
-	bool useAlpha = sr_alphaBlend ? !sg_zoneAlphaToggle : sg_zoneAlphaToggle;
-    static bool lastAlpha = useAlpha;
-
-    static rDisplayList zoneList;
-    if ( lastAlpha != useAlpha || !zoneList.Call() )
     {
-        lastAlpha = useAlpha;
+        RenderDisableState(GL_LIGHT0);
+        RenderDisableState(GL_LIGHT1);
+        RenderDisableState(GL_LIGHTING);
+        RenderDisableState(GL_CULL_FACE);
+        RenderDepthMask(false);
+        RenderBlendFunc( GL_SRC_ALPHA, GL_ONE );
+        RenderDisableState(GL_TEXTURE_2D);
 
-        rDisplayListFiller filler( zoneList );
-        
-        glDisable(GL_LIGHT0);
-        glDisable(GL_LIGHT1);
-        glDisable(GL_LIGHTING);
-        glDisable(GL_CULL_FACE);
-        glDepthMask(GL_FALSE);
-        glBlendFunc( GL_SRC_ALPHA, GL_ONE );
-        glDisable(GL_TEXTURE_2D);
-        
         if ( useAlpha )
             BeginQuads();
         else
@@ -506,33 +518,33 @@ void gZone::Render( const eCamera * cam )
         {
             REAL a = i * 2 * M_PI / REAL( sg_zoneSegments );
             REAL b = a + seglen;
-            
+
             REAL sa = sin(a);
             REAL ca = cos(a);
             REAL sb = sin(b);
             REAL cb = cos(b);
-            
-            glVertex3f(sa, ca, 0);
-            glVertex3f(sa, ca, 1);
-            glVertex3f(sb, cb, 1);
-            glVertex3f(sb, cb, 0);
-            
+
+            Vertex(sa, ca, 0);
+            Vertex(sa, ca, 1);
+            Vertex(sb, cb, 1);
+            Vertex(sb, cb, 0);
+
             if ( !useAlpha )
             {
-                glVertex3f(sa, ca, 0);
+                Vertex(sa, ca, 0);
                 RenderEnd();
                 BeginLineStrip();
             }
         }
-        
+
         RenderEnd();
 
         sr_DepthOffset(false);
-        glBlendFunc( GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA );
-        glDepthMask(GL_TRUE);
+        RenderBlendFunc( GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA );
+        RenderDepthMask(true);
     }
 
-    glPopMatrix();
+    PopMatrix();
 #endif
 }
 
@@ -547,9 +559,9 @@ void gZone::Render2D(tCoord) const {
                      {pos.x,pos.y,0,1}};
 
     ModelMatrix();
-    glPushMatrix();
+    PushMatrix();
 
-    glMultMatrixf(&m[0][0]);
+    MultMatrix(m);
     //	glScalef(.5,.5,.5);
 
     BeginLines();
@@ -569,16 +581,16 @@ void gZone::Render2D(tCoord) const {
         REAL sb = r * sin(b);
         REAL cb = r * cos(b);
 
-        glVertex2f(sa, ca);
-        glVertex2f(sb, cb);
+        Vertex(sa, ca);
+        Vertex(sb, cb);
     }
 
     RenderEnd();
 
-    glBlendFunc( GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA );
-    glDepthMask(GL_TRUE);
+    RenderBlendFunc( GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA );
+    RenderDepthMask(true);
 
-    glPopMatrix();
+    PopMatrix();
 #endif
 }
 

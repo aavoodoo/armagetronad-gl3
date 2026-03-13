@@ -47,6 +47,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "rRender.h"
 #include "rFont.h"
 #include "rScreen.h"
+#include "rHUDRenderer.h"
 #include "eSensor.h"
 #include <iostream>
 #include "eSoundMixer.h"
@@ -751,10 +752,7 @@ void cCockpit::Render() {
         break;
     case VIEWPORT_TOP:
         sr_ResetRenderState(true);
-        glViewport (GLsizei(0),
-                    GLsizei(0),
-                    GLsizei(sr_screenWidth),
-                    GLsizei(sr_screenWidth));
+        RenderViewport(0, 0, sr_screenWidth, sr_screenWidth);
 
         for(widget_list_t::const_iterator i=m_Widgets.begin(); i!=m_Widgets.end(); ++i) {
             if((*i)->Active()) {
@@ -765,8 +763,8 @@ void cCockpit::Render() {
     case VIEWPORT_CYCLE: {
             if(m_ViewportPlayer == 0) return;
 
-            bool gl_depth_test = glIsEnabled(GL_DEPTH_TEST);
-            glDisable(GL_DEPTH_TEST);
+            bool depth_test_was_enabled = RenderIsEnabled(GL_DEPTH_TEST);
+            RenderDisableState(GL_DEPTH_TEST);
 
             for(widget_list_t::const_iterator i=m_Widgets.begin(); i!=m_Widgets.end(); ++i) {
                 if((*i)->Active()) {
@@ -774,8 +772,8 @@ void cCockpit::Render() {
                 }
             }
 
-            if(gl_depth_test) {
-                glEnable(GL_DEPTH_TEST);
+            if(depth_test_was_enabled) {
+                RenderEnableState(GL_DEPTH_TEST);
             }
         } break;
     }

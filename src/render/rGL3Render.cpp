@@ -88,25 +88,8 @@ void gl3Renderer::PrepareForDraw()
         shadersLoaded_ = true;
     }
 
-    // Select appropriate shader based on state
-    rShader* shader = nullptr;
-    const char* shaderName = "unknown";
-
-    if (lightingEnabled_)
-    {
-        shader = rShaderManager::Instance().Get(rShaderManager::SHADER_LIT);
-        shaderName = "lit";
-    }
-    else if (textureEnabled_)
-    {
-        shader = rShaderManager::Instance().Get(rShaderManager::SHADER_TEXTURED);
-        shaderName = "textured";
-    }
-    else
-    {
-        shader = rShaderManager::Instance().Get(rShaderManager::SHADER_COLORED);
-        shaderName = "colored";
-    }
+    // Always use the uber shader - feature flags control rendering mode
+    rShader* shader = rShaderManager::Instance().Get(rShaderManager::SHADER_UBER);
 
     if (!shader || !shader->IsValid())
     {
@@ -115,28 +98,30 @@ void gl3Renderer::PrepareForDraw()
         int count = errorCount.fetch_add(1, std::memory_order_relaxed);
         if (count < 10)
         {
-            tERR_WARN("GL3 renderer: shader '" << shaderName << "' not available. "
+            tERR_WARN("GL3 renderer: uber shader not available. "
                       << "Rendering will be skipped until shaders are loaded.");
         }
         else if (count == 10)
         {
             tERR_WARN("GL3 renderer: suppressing further shader errors (10 logged)");
         }
-        // Issue 1: Clear indication that rendering is being skipped
-        // In GL3+ there's no fixed-function fallback; shader is required
         return;
     }
 
     shader->Use();
 
-    // Issue 4: If shader changed, mark all uniforms dirty (shader has different uniform state)
+    // If shader changed, mark all uniforms dirty (shader has different uniform state)
     if (shader != lastShader_)
     {
         MarkUniformsDirty(DIRTY_ALL);
         lastShader_ = shader;
     }
 
-    // Issue 4: Only upload uniforms that have changed
+    // Always set feature flag uniforms for the uber shader
+    // These control which code paths are active in the shader
+    shader->SetUniform("uUseLighting", lightingEnabled_ ? 1 : 0);
+    shader->SetUniform("uUseTexture", textureEnabled_ ? 1 : 0);
+    shader->SetUniform("uUseVertexColor", 1);  // Always use vertex color in immediate mode
 
     // MVP and modelview matrices (frequently changing)
     if (IsUniformDirty(DIRTY_MVP))
@@ -149,7 +134,7 @@ void gl3Renderer::PrepareForDraw()
 
     if (IsUniformDirty(DIRTY_MODELVIEW))
     {
-        // Set modelview matrix for clip plane eye-space testing
+        // Set modelview matrix for clip plane eye-space testing and lighting
         shader->SetUniformMatrix4("uModelView", modelviewStack_.Get());
         ClearUniformDirty(DIRTY_MODELVIEW);
     }
@@ -157,7 +142,7 @@ void gl3Renderer::PrepareForDraw()
     // Alpha test uniforms
     if (IsUniformDirty(DIRTY_ALPHA_TEST))
     {
-        shader->SetUniform("uAlphaTestEnabled", alphaTestEnabled_ ? 1 : 0);
+        shader->SetUniform("uAlphaTest", alphaTestEnabled_ ? 1 : 0);
         shader->SetUniform("uAlphaRef", alphaRef_);
         shader->SetUniform("uAlphaFunc", alphaFunc_);
         ClearUniformDirty(DIRTY_ALPHA_TEST);
@@ -170,41 +155,37 @@ void gl3Renderer::PrepareForDraw()
         ClearUniformDirty(DIRTY_CLIP_PLANES);
     }
 
-    // Texture matrix for textured and lit shaders
-    if ((textureEnabled_ || lightingEnabled_) && IsUniformDirty(DIRTY_TEX_MATRIX))
+    // Texture matrix (used when texturing is enabled)
+    if (IsUniformDirty(DIRTY_TEX_MATRIX))
     {
         shader->SetUniformMatrix4("uTexMatrix", textureStack_.Get());
         ClearUniformDirty(DIRTY_TEX_MATRIX);
     }
 
-    // Issue 8: Set texture sampler once (removed duplicate glActiveTexture call)
+    // Set texture sampler when texturing is enabled
     if (textureEnabled_)
     {
         glActiveTexture(GL_TEXTURE0);
         shader->SetUniform("uTexture", 0); // Texture unit 0
     }
 
-    // Set lighting uniforms if lit
+    // Color material state (always set, used by lighting path)
+    if (IsUniformDirty(DIRTY_COLOR_MATERIAL))
+    {
+        shader->SetUniform("uColorMaterial", colorMaterialEnabled_ ? 1 : 0);
+        ClearUniformDirty(DIRTY_COLOR_MATERIAL);
+    }
+
+    // Set lighting uniforms when lighting is enabled
     if (lightingEnabled_)
     {
-        // Projection matrix (only for lit shader)
-        if (IsUniformDirty(DIRTY_PROJECTION))
-        {
-            shader->SetUniformMatrix4("uProjection", projectionStack_.Get());
-            ClearUniformDirty(DIRTY_PROJECTION);
-        }
-
-        // Modelview was already set above, but lit shader also needs normal matrix
-        if (IsUniformDirty(DIRTY_MODELVIEW))
-        {
-            shader->SetUniformMatrix4("uModelView", modelviewStack_.Get());
-        }
-
-        // Normal matrix (inverse transpose of modelview 3x3) - always recompute when modelview changes
-        // This is tied to modelview, so we compute it when modelview is dirty
+        // Normal matrix (inverse transpose of modelview 3x3)
         glm::mat4 mv = glm::make_mat4(modelviewStack_.Get());
         glm::mat3 normalMat = glm::transpose(glm::inverse(glm::mat3(mv)));
         shader->SetUniformMatrix3("uNormalMatrix", glm::value_ptr(normalMat));
+
+        // Ambient light (hardcoded for now, could be made configurable)
+        shader->SetUniform("uAmbient", 0.2f, 0.2f, 0.2f, 1.0f);
 
         // Lights
         if (IsUniformDirty(DIRTY_LIGHTS))
@@ -236,15 +217,6 @@ void gl3Renderer::PrepareForDraw()
                                material_.specular[2], material_.specular[3]);
             shader->SetUniform("uMaterial.shininess", material_.shininess);
             ClearUniformDirty(DIRTY_MATERIAL);
-        }
-
-        shader->SetUniform("uTextureEnabled", textureEnabled_ ? 1 : 0);
-
-        // Color material state
-        if (IsUniformDirty(DIRTY_COLOR_MATERIAL))
-        {
-            shader->SetUniform("uColorMaterial", colorMaterialEnabled_ ? 1 : 0);
-            ClearUniformDirty(DIRTY_COLOR_MATERIAL);
         }
     }
 }

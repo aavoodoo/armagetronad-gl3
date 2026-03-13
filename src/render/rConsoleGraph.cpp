@@ -37,14 +37,11 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "rScreen.h"
 #include "rGL.h"
 #include "tConfiguration.h"
-#include "rDisplayList.h"
 
 static tColoredString sr_centerString;
 static REAL center_r,center_g,center_b,center_fadetime;
 
 static REAL Time;
-
-static rDisplayListAlphaSensitive sr_consoleDisplayList;
 
 // flag memorizing whether the console already has been rendered this frame
 static bool sr_alreadyDisplayed = false;
@@ -203,16 +200,9 @@ void rConsole::Render(){
             {
                 lastTop = currentTop;
                 lastIn  = currentIn;
-                sr_consoleDisplayList.Clear();
             }
 
             rTextField::SetDefaultColor( tColor(1,1,1) );
-
-            if ( sr_consoleDisplayList.Call() )
-            {
-                return;
-            }
-            rDisplayListFiller filler( sr_consoleDisplayList );
 
             out.SetWidth(1.9f);
             out.EnableLineWrap();
@@ -221,8 +211,16 @@ void rConsole::Render(){
             if( sr_alphaBlend && sr_chatLayer > 0 && predictBottom < out.GetTop() )
             {
                 RenderEnd();
-                glColor4f(0, 0, 0, sr_chatLayer);
-                glRectf(-1,predictBottom-.4*out.GetCHeight(),1,1);
+                // Draw semi-transparent background for message area
+                RenderDisableState(GL_TEXTURE_2D);
+                Color(0, 0, 0, sr_chatLayer);
+                REAL bottom = predictBottom - .4*out.GetCHeight();
+                BeginQuads();
+                Vertex(-1, bottom, 0);
+                Vertex(1, bottom, 0);
+                Vertex(1, 1, 0);
+                Vertex(-1, 1, 0);
+                RenderEnd();
             }
 
             int i;
@@ -244,12 +242,8 @@ void rConsole::Render(){
                 currentTop+=(over+1)/2;
             }
            
-            // check for mispredictions of console height
+            // track console height
             lastBottom = out.GetBottom();
-            if( fabs(predictBottom - lastBottom) > .0001 )
-            {
-                sr_consoleDisplayList.Clear();
-            }
 
         }
 

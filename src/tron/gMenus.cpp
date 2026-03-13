@@ -191,7 +191,6 @@ bool operator < ( rScreenSize const & a, rScreenSize const & b )
     return a.Compare(b) < 0;
 }
 
-#if SDL_VERSION_ATLEAST(2,0,0)
 class gRefreshRateMenuItem: public uMenuItemSelection<int>
 {
 public:
@@ -201,40 +200,47 @@ public:
 
         // collect refresh rates
         std::set<int> refreshRates;
-        int modes = SDL_GetNumDisplayModes(currentScreensetting.displayIndex);
+
+        // SDL3: Get display modes array
+        SDL_DisplayID displayID = AA_GetDisplayID(currentScreensetting.displayIndex);
+        int modeCount = 0;
+        SDL_DisplayMode** displayModes = SDL_GetFullscreenDisplayModes(displayID, &modeCount);
 
         for(int run = 0; run <= 1; ++run)
         {
             int width = currentScreensetting.res.width;
             int height = currentScreensetting.res.height;
-            
+
             if(width + height == 0)
             {
                 // desktop mode, get real res
-                SDL_DisplayMode mode;
-                if(SDL_GetDesktopDisplayMode(currentScreensetting.displayIndex, &mode) == 0)
+                const SDL_DisplayMode* desktopMode = SDL_GetDesktopDisplayMode(displayID);
+                if(desktopMode)
                 {
-                    width = mode.w;
-                    height = mode.h;
+                    width = desktopMode->w;
+                    height = desktopMode->h;
                 }
             }
 
-            for(int i = modes-1; i >= 0; --i)
+            if(displayModes)
             {
-                SDL_DisplayMode mode;
-                if (0>SDL_GetDisplayMode(currentScreensetting.displayIndex, i, &mode)) continue;
+                for(int i = modeCount-1; i >= 0; --i)
+                {
+                    const SDL_DisplayMode* mode = displayModes[i];
+                    if(!mode) continue;
 
-                // first scan only matching modes, then all
-                if(run == 0)
-                {
-                    if(width != mode.w)
-                        continue;
-                    if(height != mode.h)
-                        continue;
-                }
-                if(refreshRates.find(mode.refresh_rate) == refreshRates.end())
-                {
-                    refreshRates.insert(mode.refresh_rate);
+                    // first scan only matching modes, then all
+                    if(run == 0)
+                    {
+                        if(width != mode->w)
+                            continue;
+                        if(height != mode->h)
+                            continue;
+                    }
+                    if(refreshRates.find(static_cast<int>(mode->refresh_rate)) == refreshRates.end())
+                    {
+                        refreshRates.insert(static_cast<int>(mode->refresh_rate));
+                    }
                 }
             }
 
@@ -242,7 +248,9 @@ public:
                 break;
         }
 
-        // emergenct default fallback
+        SDL_free(displayModes);
+
+        // emergency default fallback
         if(refreshRates.size() == 0)
             refreshRates.insert(60);
 
@@ -283,7 +291,6 @@ public:
 };
 
 static gRefreshRateMenuItem * sg_refreshRateMenuItem = NULL;
-#endif // SDL_VER
 
 class gResolutionMenuItem: uMenuItemSelection<rScreenSize> 
 {
@@ -315,25 +322,21 @@ public:
 #ifndef DEDICATED
         // fetch valid screen modes from SDL
         int i;
-#if SDL_VERSION_ATLEAST(2,0,0)
-        int modes = SDL_GetNumDisplayModes(currentScreensetting.displayIndex);
+        // SDL3: Use SDL_GetFullscreenDisplayModes
+        SDL_DisplayID displayID = AA_GetDisplayID(currentScreensetting.displayIndex);
+        int modeCount = 0;
+        SDL_DisplayMode** displayModes = SDL_GetFullscreenDisplayModes(displayID, &modeCount);
 
         // Check is there are any modes available
-        if(modes < 0)
-#else
-        SDL_Rect **modes;
-        modes=SDL_ListModes(NULL, SDL_FULLSCREEN|SDL_OPENGL);
-
-        // Check is there are any modes available
-        if(modes == 0 || modes == (SDL_Rect **)-1)
-#endif
-
+        if(!displayModes || modeCount <= 0)
         {
             // add all fixed resolutions
             for ( i = ArmageTron_Custom; i>=0; --i )
             {
                 NewSize( rResolution(i) );
             }
+            if (displayModes)
+                SDL_free(displayModes);
         }
         else
         {
@@ -348,25 +351,19 @@ public:
             rScreenSize maxSize(0,0);
 
             // fill in available modes (avoid duplicates)
-#if SDL_VERSION_ATLEAST(2,0,0)
-            for ( i = 0 ; i < modes ; i++ )
+            for ( i = 0 ; i < modeCount ; i++ )
             {
-                SDL_DisplayMode mode;
+                SDL_DisplayMode* mode = displayModes[i];
+                if (!mode) continue;
                 // add mode (if it's new)
-                if (0>SDL_GetDisplayMode(currentScreensetting.displayIndex, i, &mode)) continue;
-                rScreenSize size(mode.w, mode.h);
- #else
-            for(i=0;modes[i];++i)
-            {
-                // add mode (if it's new)
-                rScreenSize size(modes[i]->w, modes[i]->h);
-#endif
+                rScreenSize size(mode->w, mode->h);
                 NewSize( size );
                 if ( maxSize.width < size.width )
                     maxSize.width = size.width;
                 if ( maxSize.height < size.height )
                     maxSize.height = size.height;
             }
+            SDL_free(displayModes);
 
             // add fixed resolutions (as window sizes)
             if ( addFixed )
@@ -412,10 +409,8 @@ public:
     {
         uMenuItemSelection<rScreenSize>::LeftRight(lr);
 
-#if SDL_VERSION_ATLEAST(2,0,0)       
         if(sg_refreshRateMenuItem)
             sg_refreshRateMenuItem->Rescan();
-#endif
     }
 
     gResolutionMenuItem( uMenu & screen_menu_mode, rScreenSize& res, const tOutput& text, const tOutput& help, bool addFixed )
@@ -476,16 +471,7 @@ static void sg_ScreenModeAdvanced()
         "$screen_keep_window_active_help",
         sr_keepWindowActive);
 
-#if !SDL_VERSION_ATLEAST(2,0,0)
-    uMenuItemToggle ie_t
-    (&screen_menu_mode,
-     "$screen_check_errors_text",
-     "$screen_check_errors_help",
-     currentScreensetting.checkErrors);
-#endif
-
 #ifdef SDL_OPENGL
-#if SDL_VERSION_ATLEAST(1, 2, 10)
     uMenuItemSelection<rVSync> zvs_t
     (&screen_menu_mode,
      "$screen_vsync_text",
@@ -498,7 +484,6 @@ static void sg_ScreenModeAdvanced()
 #ifdef HAVE_GLEW
     uSelectEntry<rVSync> zvs_blur(zvs_t,"$screen_vsync_motionblur_text","$screen_vsync_motionblur_help",ArmageTron_VSync_MotionBlur);
 #endif // HAVE_GLEW
-#endif // SDL_GL_SWAP_CONTROL
 #endif // SDL_OPENGL
 
     uMenuItemSelection<rColorDepth> zd_t
@@ -553,14 +538,12 @@ static void sg_ScreenModeMenu()
      currentScreensetting.lowDPIWindow);
 #endif
 
-#if SDL_VERSION_ATLEAST(2,0,0)
     gRefreshRateMenuItem refreshRate
     (screen_menu_mode,
      "$screen_refreshrate_text",
      "$screen_refreshrate_help");
 
     sg_refreshRateMenuItem = &refreshRate;
-#endif
 
 
     gResolutionMenuItem res( screen_menu_mode, currentScreensetting.res, "$screen_resolution_text", "$screen_resolution_help", false );
@@ -568,9 +551,7 @@ static void sg_ScreenModeMenu()
     sg_windowResMen = &winsize;
     sg_screenResMen = &res;
 
-#if SDL_VERSION_ATLEAST(2,0,0)
-
-    int numDisplays = SDL_GetNumVideoDisplays();
+    int numDisplays = AA_GetNumVideoDisplays();
     std::unique_ptr<uMenuItemInt> pDisplayIndex;
     if(numDisplays > 1)
     {
@@ -580,16 +561,13 @@ static void sg_ScreenModeMenu()
          "$screen_displayindex_help",
          numDisplays-1) );
     }
-#endif
 
     screen_menu_mode.Enter();
 
     sg_windowResMen = NULL;
     sg_screenResMen = NULL;
 
-#if SDL_VERSION_ATLEAST(2,0,0)       
     sg_refreshRateMenuItem = NULL;
-#endif
 }
 
 
@@ -819,13 +797,6 @@ static uMenuItemToggle cs
  "$pref_sparks_help",
  crash_sparks);
 
-static uMenuItemSelection<rDisplayListUsage> dl
-(&screen_menu_tweaks,"$tweaks_displaylists_text",
- "$tweaks_displaylists_help", sr_useDisplayLists);
-static uSelectEntry<rDisplayListUsage> dl_off(dl,"$tweaks_displaylists_off_text","$tweaks_displaylists_off_help",rDisplayList_Off);
-static uSelectEntry<rDisplayListUsage> dl_cac(dl,"$tweaks_displaylists_cac_text","$tweaks_displaylists_cac_help",rDisplayList_CAC);
-static uSelectEntry<rDisplayListUsage> dl_cae(dl,"$tweaks_displaylists_cae_text","$tweaks_displaylists_cae_help",rDisplayList_CAE);
-
 static uMenuItemToggle infp
 (&screen_menu_tweaks,"$tweaks_infinity_text",
  "$tweaks_infinity_help"
@@ -899,8 +870,9 @@ gMemuItemConsole::gMemuItemConsole(uMenu *M,tString &c, uAutoCompleter *complete
 
 
 bool gMemuItemConsole::Event(SDL_Event &e){
-    if (e.type==SDL_KEYDOWN &&
-            (e.key.keysym.sym==SDLK_KP_ENTER || e.key.keysym.sym==SDLK_RETURN)){
+    // SDL3: SDL_KEYDOWN → SDL_EVENT_KEY_DOWN, keysym.sym → key.key
+    if (e.type==SDL_EVENT_KEY_DOWN &&
+            (e.key.key==SDLK_KP_ENTER || e.key.key==SDLK_RETURN)){
 
         con << tColoredString::ColorString(.5,.5,1) << " > " << *content << '\n';
 
@@ -914,8 +886,8 @@ bool gMemuItemConsole::Event(SDL_Event &e){
         MyMenu()->Exit();
         return true;
     }
-    else if (e.type==SDL_KEYDOWN &&
-             uActionGlobal::IsBreakingGlobalBind(e.key.keysym.sym))
+    else if (e.type==SDL_EVENT_KEY_DOWN &&
+             uActionGlobal::IsBreakingGlobalBind(e.key.key))
         return su_HandleEvent(e, true);
     else
         return uMenuItemStringWithHistory::Event(e);
@@ -1101,8 +1073,13 @@ public:
         REAL b = rgb[2]/15.0;
         se_MakeColorValid(r, g, b, 1.0f);
         RenderEnd();
-        glColor3f(r, g, b);
-        glRectf(.8,-.8,.98,-.98);
+        Color(r, g, b);
+        BeginQuads();
+        Vertex(.8, -.8);
+        Vertex(.98, -.8);
+        Vertex(.98, -.98);
+        Vertex(.8, -.98);
+        RenderEnd();
 #endif
     }
 
@@ -1111,6 +1088,7 @@ public:
 
 
 void sg_PlayerMenu(int Player){
+#ifndef DEDICATED
     tOutput name;
     name.SetTemplateParameter(1, Player+1);
 
@@ -1333,6 +1311,7 @@ void sg_PlayerMenu(int Player){
         }
     }
     */
+#endif // !DEDICATED
 }
 
 
@@ -1455,12 +1434,9 @@ static bool toggle_fullscreen_func( REAL x )
 #endif
 
     // only do anything if the application is active (work around odd bug)
-#if SDL_VERSION_ATLEAST(2,0,0)
     Uint32 flags = SDL_GetWindowFlags(sr_screen);
-    if ( x > 0 && (flags & SDL_WINDOW_SHOWN) && !(flags & SDL_WINDOW_MINIMIZED))
-#else
-    if ( x > 0 && ( SDL_GetAppState() & SDL_APPACTIVE ) )
-#endif
+    // SDL3: SDL_WINDOW_SHOWN removed, check for NOT hidden instead
+    if ( x > 0 && !(flags & SDL_WINDOW_HIDDEN) && !(flags & SDL_WINDOW_MINIMIZED))
     {
         currentScreensetting.fullscreen = !currentScreensetting.fullscreen;
         sr_ReinitDisplay();

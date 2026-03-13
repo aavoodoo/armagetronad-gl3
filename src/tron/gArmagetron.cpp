@@ -68,7 +68,10 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #ifndef DEDICATED
 #include "rRender.h"
 #include "rSDL.h"
+// SDL_syswm.h - only needed for SDL2, SDL3 includes it via SDL.h
+#ifndef HAVE_SDL3
 #include <SDL_syswm.h>
+#endif
 
 static gCommandLineJumpStartAnalyzer sg_jumpStartAnalyzer;
 #endif
@@ -201,10 +204,7 @@ void sg_StartupPlayerMenu()
 
     k.NewChoice( "$first_setup_keys_cursor", "$first_setup_keys_cursor_help", tString("keys_cursor.cfg") );
     k.NewChoice( "$first_setup_keys_wasd", "$first_setup_keys_wasd_help", tString("keys_wasd.cfg") );
-#if SDL_VERSION_ATLEAST(2,0,0)
-#else
-    k.NewChoice( "$first_setup_keys_zqsd", "$first_setup_keys_zqsd_help", tString("keys_zqsd.cfg") );
-#endif
+    // SDL3: keys_zqsd.cfg was SDL1-only, removed
     k.NewChoice( "$first_setup_keys_cursor_single", "$first_setup_keys_cursor_single_help", tString("keys_cursor_single.cfg") );
     k.NewChoice( "$first_setup_keys_x", "$first_setup_keys_x_help", tString("keys_x.cfg") );
 
@@ -284,11 +284,8 @@ void sg_StartupPlayerMenu()
     if( keyboardTemplate.Len() > 1 )
     {
         std::ostringstream fullName;
-#if SDL_VERSION_ATLEAST(2,0,0)
+        // SDL3: Use sdl2 folder for keyboard configs (compatible with SDL3)
         fullName << "sdl2/";
-#else
-        fullName << "sdl1/";
-#endif
         fullName << keyboardTemplate;
 
         std::ifstream s;
@@ -377,7 +374,7 @@ static void welcome(){
             timeout = tSysTimeFloat() + 6;
 
             uInputProcessGuard inputProcessGuard;
-            while((!su_GetSDLInput(tEvent) || tEvent.type!=SDL_KEYDOWN) &&
+            while((!su_GetSDLInput(tEvent) || tEvent.type!=SDL_EVENT_KEY_DOWN) &&
                     tSysTimeFloat() < timeout)
             {
                 if ( sr_glOut )
@@ -487,11 +484,8 @@ static void sg_DelayedActivation()
     Activate( sg_active );
 }
 
-#if SDL_VERSION_ATLEAST(2,0,0)
-int filter(void*, SDL_Event *tEvent){
-#else
-int filter(const SDL_Event *tEvent){
-#endif
+// SDL3: Event filter callback returns bool
+bool filter(void*, SDL_Event *tEvent){
     // recursion avoidance
     static bool recursion = false;
     if ( !recursion )
@@ -517,15 +511,11 @@ int filter(const SDL_Event *tEvent){
         RecursionGuard guard( recursion );
 
         // boss key or OS X quit command
-        if ((tEvent->type==SDL_KEYDOWN && tEvent->key.keysym.sym==SDLK_ESCAPE &&
-                tEvent->key.keysym.mod & KMOD_SHIFT) ||
-                (tEvent->type==SDL_KEYDOWN && tEvent->key.keysym.sym==SDLK_q &&
-#if SDL_VERSION_ATLEAST(2,0,0)
-                 tEvent->key.keysym.mod & KMOD_GUI) ||
-#else
-                 tEvent->key.keysym.mod & KMOD_META) ||
-#endif
-                (tEvent->type==SDL_QUIT)){
+        if ((tEvent->type==SDL_EVENT_KEY_DOWN && tEvent->key.key==SDLK_ESCAPE &&
+                tEvent->key.mod & SDL_KMOD_SHIFT) ||
+                (tEvent->type==SDL_EVENT_KEY_DOWN && tEvent->key.key==SDLK_Q &&
+                 tEvent->key.mod & SDL_KMOD_GUI) ||
+                (tEvent->type==SDL_EVENT_QUIT)){
             // sn_SetNetState(nSTANDALONE);
             // sn_Receive();
 
@@ -537,55 +527,26 @@ int filter(const SDL_Event *tEvent){
             return false;
         }
 
-        if(tEvent->type==SDL_MOUSEMOTION)
-            if(tEvent->motion.x==sr_screenWidth/2 && tEvent->motion.y==sr_screenHeight/2)
-                return 0;
+        if(tEvent->type==SDL_EVENT_MOUSE_MOTION)
+            if(static_cast<int>(tEvent->motion.x)==sr_screenWidth/2 && static_cast<int>(tEvent->motion.y)==sr_screenHeight/2)
+                return false;
         if (su_mouseGrab &&
-                tEvent->type!=SDL_MOUSEBUTTONDOWN &&
-                tEvent->type!=SDL_MOUSEBUTTONUP &&
-                ((tEvent->motion.x>=sr_screenWidth-10  || tEvent->motion.x<=10) ||
-                 (tEvent->motion.y>=sr_screenHeight-10 || tEvent->motion.y<=10)))
-#if SDL_VERSION_ATLEAST(2,0,0)
-            SDL_WarpMouseInWindow(sr_screen, sr_screenWidth/2, sr_screenHeight/2);
-#else
-            SDL_WarpMouse(sr_screenWidth/2,sr_screenHeight/2);
-#endif
+                tEvent->type!=SDL_EVENT_MOUSE_BUTTON_DOWN &&
+                tEvent->type!=SDL_EVENT_MOUSE_BUTTON_UP &&
+                ((static_cast<int>(tEvent->motion.x)>=sr_screenWidth-10  || static_cast<int>(tEvent->motion.x)<=10) ||
+                 (static_cast<int>(tEvent->motion.y)>=sr_screenHeight-10 || static_cast<int>(tEvent->motion.y)<=10)))
+            SDL_WarpMouseInWindow(sr_screen, static_cast<float>(sr_screenWidth/2), static_cast<float>(sr_screenHeight/2));
 
-        // fetch alt-tab
+        // fetch alt-tab (SDL3 has separate window event types)
 
-#if SDL_VERSION_ATLEAST(2,0,0)
-        if (tEvent->type==SDL_WINDOWEVENT)
+        if (tEvent->type==SDL_EVENT_WINDOW_FOCUS_GAINED || tEvent->type==SDL_EVENT_WINDOW_FOCUS_LOST)
         {
             // Jonathans fullscreen bugfix.
 #ifdef MACOSX
             if(currentScreensetting.fullscreen ^ lastSuccess.fullscreen) return false;
 #endif
-	    if ( tEvent->window.event==SDL_WINDOWEVENT_FOCUS_GAINED || tEvent->window.event==SDL_WINDOWEVENT_FOCUS_LOST )
-            {
-                sg_active = tEvent->window.event == SDL_WINDOWEVENT_FOCUS_GAINED;
-                st_ToDo(sg_DelayedActivation);
-            }
-
             // reload GL stuff if application gets reactivated
-            if ( tEvent->window.event == SDL_WINDOWEVENT_FOCUS_GAINED )
-#else //SDL_VERSION_ATLEAST(2,0,0)
-        if (tEvent->type==SDL_ACTIVEEVENT)
-        {
-            // Jonathans fullscreen bugfix.
-#ifdef MACOSX
-            if(currentScreensetting.fullscreen ^ lastSuccess.fullscreen) return false;
-#endif
-            int flags = SDL_APPINPUTFOCUS;
-            if ( tEvent->active.state & flags )
-            {
-                // con << tSysTimeFloat() << " " << "active: " << (tEvent->active.gain ? "on" : "off") << "\n";
-                sg_active = tEvent->active.gain;
-                st_ToDo(sg_DelayedActivation);
-            }
-
-            // reload GL stuff if application gets reactivated
-            if ( tEvent->active.gain && tEvent->active.state & SDL_APPACTIVE )
-#endif //SDL_VERSION_ATLEAST(2,0,0)
+            if ( tEvent->type == SDL_EVENT_WINDOW_FOCUS_GAINED )
             {
                 // just treat it like a screen mode change, gets the job done
                 st_ToDo(rCallbackBeforeScreenModeChange::Exec);
@@ -595,12 +556,12 @@ int filter(const SDL_Event *tEvent){
         }
 
         if (su_prefetchInput){
-            return su_StoreSDLEvent(*tEvent);
+            return su_StoreSDLEvent(*tEvent) != 0;
         }
 
     }
 
-    return 1;
+    return true;
 }
 #endif
 
@@ -625,11 +586,7 @@ void sg_SetIcon()
     rSurface tex( "textures/icon.png" );
 
     if (tex.GetSurface())
-#if SDL_VERSION_ATLEAST(2,0,0)
         SDL_SetWindowIcon(sr_screen, tex.GetSurface());
-#else
-        SDL_WM_SetIcon(tex.GetSurface(),NULL);
-#endif
 #endif
 #endif
 #endif
@@ -752,22 +709,6 @@ int main(int argc,char **argv){
         */
 #endif
 
-#ifdef WIN32
-#if !SDL_VERSION_ATLEAST(2,0,0)
-        // disable DirectX by default; it causes problems with some boards.
-        if (!getenv( "SDL_VIDEODRIVER") ) {
-            if (!sr_useDirectX)
-            {
-                sg_PutEnv( "SDL_VIDEODRIVER=windib" );
-            }
-            else
-            {
-                sg_PutEnv( "SDL_VIDEODRIVER=directx" );
-            }
-        }
-#endif
-#endif
-
         // atexit(ANET_Shutdown);
 
 #ifndef WIN32
@@ -777,11 +718,9 @@ int main(int argc,char **argv){
 #endif
 
 #ifndef DEDICATED
-        Uint32 flags = SDL_INIT_VIDEO;
-#ifdef DEBUG
-        flags |= SDL_INIT_NOPARACHUTE;
-#endif // DEBUG
-        if (SDL_Init(flags) < 0) {
+        // SDL3: SDL_Init returns true on success (opposite of SDL2)
+        // SDL3: SDL_INIT_NOPARACHUTE was removed (always enabled in debug builds)
+        if (!SDL_Init(SDL_INIT_VIDEO)) {
             tERR_ERROR("Couldn't initialize SDL: " << SDL_GetError());
         }
         atexit(SDL_Quit);
@@ -790,7 +729,8 @@ int main(int argc,char **argv){
         su_KeyInit();
 
 #ifndef NOJOYSTICK
-        if (SDL_InitSubSystem(SDL_INIT_JOYSTICK))
+        // SDL3: SDL_InitSubSystem returns true on success (opposite of SDL2)
+        if (!SDL_InitSubSystem(SDL_INIT_JOYSTICK))
             std::cout << "Error initializing joystick subsystem\n";
         else
         {
@@ -900,13 +840,9 @@ int main(int argc,char **argv){
 
             SDLCleanup sdlCleanup; // call SDL_Quit later
 
-            sr_glRendererInit();
+            sr_gl3RendererInit();
 
-#if SDL_VERSION_ATLEAST(2,0,0)
             SDL_SetEventFilter(&filter, 0);
-#else
-            SDL_SetEventFilter(&filter);
-#endif
             //std::cout << "set filter\n";
 
             tConsole::RegisterMessageCallback(&uMenu::Message);

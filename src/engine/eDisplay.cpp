@@ -47,6 +47,7 @@ static tSettingItem<REAL> f_m("FLOOR_MIRROR_INT",sr_floorMirror_strength);
 #include "eSensor.h"
 #include "rScreen.h"
 #include "rRender.h"
+#include "rSkyFloorRenderer.h"
 #include "eWall.h"
 #include "eAdvWall.h"
 #include "eFloor.h"
@@ -147,8 +148,8 @@ extern short se_bugRip;
 // passes a vertex with z-projected texture coordinates to OpenGL
 static inline void TexVertex( REAL x, REAL y, REAL h)
 {
-    glTexCoord2f(x, y);
-    glVertex3f  (x, y, h);
+    TexCoord(x, y);
+    Vertex  (x, y, h);
 }
 
 // renders a finite rectangle
@@ -198,14 +199,14 @@ static void infinity_xy_plane(eCoord const & pos, const eCoord &dir,REAL h=0){
                     eCoord p1=se_rimWalls(i)->EndPoint(0);
                     eCoord p2=se_rimWalls(i)->EndPoint(1);
 
-                    glTexCoord2f(pos.x, pos.y);
-                    glVertex3f  (pos.x, pos.y, h);
+                    TexCoord(pos.x, pos.y);
+                    Vertex  (pos.x, pos.y, h);
 
-                    glTexCoord2f(p1.x, p1.y);
-                    glVertex3f  (p1.x, p1.y, h);
+                    TexCoord(p1.x, p1.y);
+                    Vertex  (p1.x, p1.y, h);
 
-                    glTexCoord2f(p2.x, p2.y);
-                    glVertex3f  (p2.x, p2.y, h);
+                    TexCoord(p2.x, p2.y);
+                    Vertex  (p2.x, p2.y, h);
                 }
                 RenderEnd();
         */
@@ -218,24 +219,24 @@ static void infinity_xy_plane(eCoord const & pos, const eCoord &dir,REAL h=0){
 
         BeginTriangleFan();
 
-        glTexCoord4f(pos.x-dir.x, pos.y-dir.y, h, 1);
-        glVertex4f  (pos.x-dir.x, pos.y-dir.y, h, 1);
+        TexCoord(pos.x-dir.x, pos.y-dir.y, h, 1);
+        Vertex  (pos.x-dir.x, pos.y-dir.y, h, 1);
 
-        glTexCoord4f(1,0.1,zero*h,zero);
-        glVertex4f  (1,0.1,zero*h,zero);
+        TexCoord(1,0.1,zero*h,zero);
+        Vertex  (1,0.1,zero*h,zero);
 
-        glTexCoord4f(0.1,1.1,zero*h,zero);
-        glVertex4f  (0.1,1.1,zero*h,zero);
+        TexCoord(0.1,1.1,zero*h,zero);
+        Vertex  (0.1,1.1,zero*h,zero);
 
-        glTexCoord4f(-1,0.1,zero*h,zero);
-        glVertex4f  (-1,0.1,zero*h,zero);
+        TexCoord(-1,0.1,zero*h,zero);
+        Vertex  (-1,0.1,zero*h,zero);
 
 
-        glTexCoord4f(0.1,-1.1,zero*h,zero);
-        glVertex4f  (0.1,-1.1,zero*h,zero);
+        TexCoord(0.1,-1.1,zero*h,zero);
+        Vertex  (0.1,-1.1,zero*h,zero);
 
-        glTexCoord4f(1,0.1,zero*h,zero);
-        glVertex4f  (1,0.1,zero*h,zero);
+        TexCoord(1,0.1,zero*h,zero);
+        Vertex  (1,0.1,zero*h,zero);
 
         RenderEnd();
     }
@@ -327,15 +328,15 @@ private:
 
 void paint_sr_lowerSky(eGrid *grid, int viewer,bool sr_upperSky, eCamera* cam ){
     TexMatrix();
-    glLoadIdentity();
-    glScalef(.005,.005,.005);
-    glEnable(GL_TEXTURE_2D);
-    glDisable(GL_CULL_FACE);
+    IdentityMatrix();
+    ScaleMatrix(.005,.005,.005);
+    RenderEnableState(GL_TEXTURE_2D);
+    RenderDisableState(GL_CULL_FACE);
 
     if (sr_skyWobble){
-        glTranslatef(se_GameTime()*.1,se_GameTime()*.07145,0);
-        glScalef(1+.2*sin(se_GameTime()),1+.1*cos(se_GameTime()),1);
-        glTranslatef(-300,-200,0);
+        TranslateMatrix(se_GameTime()*.1,se_GameTime()*.07145,0);
+        ScaleMatrix(1+.2*sin(se_GameTime()),1+.1*cos(se_GameTime()),1);
+        TranslateMatrix(-300,-200,0);
     }
 
     se_SelectSky();
@@ -344,14 +345,14 @@ void paint_sr_lowerSky(eGrid *grid, int viewer,bool sr_upperSky, eCamera* cam ){
     if (sa>1) sa=1;
     if (!sr_upperSky){
         sa=1;
-        glBlendFunc(GL_SRC_ALPHA,GL_ZERO);
+        RenderBlendFunc(GL_SRC_ALPHA,GL_ZERO);
     }
     if (sa>0){
-        glColor4f(1,1,1,sa);
+        Color(1,1,1,sa);
         infinity_xy_plane(cam->CameraPos(),cam->CameraDir(),se_lowerSkyHeight);
     }
     if (!sr_upperSky && sr_alphaBlend)
-        glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
+        RenderBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
 }
 
 void eGrid::display_simple( eCamera* cam, int viewer,bool floor,
@@ -361,59 +362,47 @@ void eGrid::display_simple( eCamera* cam, int viewer,bool floor,
                             REAL& zNear){
     sr_CheckGLError();
 
-    /*
-    static GLfloat S[]={1,0,0,0};
-    static GLfloat T[]={0,1,0,0};
-    static GLfloat R[]={0,0,1,0};
-    static GLfloat Q[]={0,0,0,1};
+    RenderDisableState(GL_DEPTH_TEST);
+    RenderDepthMask(false);
 
-    glTexGeni(GL_S,GL_TEXTURE_GEN_MODE,GL_OBJECT_LINEAR);
-    glTexGenfv(GL_S,GL_OBJECT_PLANE,S);
-
-    glTexGeni(GL_T,GL_TEXTURE_GEN_MODE,GL_OBJECT_LINEAR);
-    glTexGenfv(GL_T,GL_OBJECT_PLANE,T);
-
-    glTexGeni(GL_R,GL_TEXTURE_GEN_MODE,GL_OBJECT_LINEAR);
-    glTexGenfv(GL_R,GL_OBJECT_PLANE,R);
-
-    glTexGeni(GL_Q,GL_TEXTURE_GEN_MODE,GL_OBJECT_LINEAR);
-    glTexGenfv(GL_Q,GL_OBJECT_PLANE,Q);
-
-    glDisable(GL_TEXTURE_GEN_T);
-    glDisable(GL_TEXTURE_GEN_S);
-    glDisable(GL_TEXTURE_GEN_R);
-    glDisable(GL_TEXTURE_GEN_Q);
-    */
-
-
-    glDisable(GL_DEPTH_TEST);
-    glDepthMask(GL_FALSE);
-
-    glDisable(GL_CULL_FACE);
+    RenderDisableState(GL_CULL_FACE);
 
     eCoord camPos = cam->CameraGlancePos(); 
     // eWallRim::Bound( camPos, 10 );
 
     if (sr_upperSky || se_BlackSky()){
         if (se_BlackSky()){
-            //glDisable(GL_TEXTURE);
-            glDisable(GL_TEXTURE_2D);
+            // Use batched rendering if enabled
+            if (sr_useBatchedSkyFloor && z < se_lowerSkyHeight)
+            {
+                rSubmitBlackSky(
+                    static_cast<float>(cam->CameraPos().x),
+                    static_cast<float>(cam->CameraPos().y),
+                    static_cast<float>(cam->CameraDir().x),
+                    static_cast<float>(cam->CameraDir().y),
+                    static_cast<float>(se_lowerSkyHeight));
+            }
+            else
+            {
+                //glDisable(GL_TEXTURE);
+                RenderDisableState(GL_TEXTURE_2D);
 
-            glColor3f(0,0,0);
+                Color(0,0,0);
 
-            if ( z < se_lowerSkyHeight )
-                infinity_xy_plane(cam->CameraPos(), cam->CameraDir(), se_lowerSkyHeight);
+                if ( z < se_lowerSkyHeight )
+                    infinity_xy_plane(cam->CameraPos(), cam->CameraDir(), se_lowerSkyHeight);
 
-            glEnable(GL_TEXTURE_2D);
+                RenderEnableState(GL_TEXTURE_2D);
+            }
         }
         else {
             TexMatrix();
-            glLoadIdentity();
-            glScalef(se_upperSkyScale,se_upperSkyScale,se_upperSkyScale);
+            IdentityMatrix();
+            ScaleMatrix(se_upperSkyScale,se_upperSkyScale,se_upperSkyScale);
 
             se_SelectUpperSky();
 
-            glColor3f(se_upperSkyColorR,se_upperSkyColorG,se_upperSkyColorB);
+            Color(se_upperSkyColorR,se_upperSkyColorG,se_upperSkyColorB);
 
             if ( z < se_upperSkyHeight )
                 infinity_xy_plane(cam->CameraPos(), cam->CameraDir(), se_upperSkyHeight);
@@ -451,7 +440,7 @@ void eGrid::display_simple( eCamera* cam, int viewer,bool floor,
 
 
                 //glDisable(GL_TEXTURE);
-                glDisable(GL_TEXTURE_2D);
+                RenderDisableState(GL_TEXTURE_2D);
 
 	#define INTENSITY(x,xx) (1-(((x)-(xx))*((x)-(xx))/(EXTENSION*SIDELEN*EXTENSION*SIDELEN)))
 
@@ -461,15 +450,15 @@ void eGrid::display_simple( eCamera* cam, int viewer,bool floor,
                     REAL intens=INTENSITY(i*SIDELEN,x);
                     if (intens<0) intens=0;
                     se_glFloorColor(intens,intens);
-                    glVertex2f(i*SIDELEN,y-SIDELEN*(EXTENSION+1));
-                    glVertex2f(i*SIDELEN,y+SIDELEN*(EXTENSION+1));
+                    Vertex(i*SIDELEN,y-SIDELEN*(EXTENSION+1));
+                    Vertex(i*SIDELEN,y+SIDELEN*(EXTENSION+1));
                 }
                 for(int j=yn-EXTENSION;j<=yn+EXTENSION;j++){
                     REAL intens=INTENSITY(j*SIDELEN,y);
                     if (intens<0) intens=0;
                     se_glFloorColor(intens,intens);
-                    glVertex2f(x-(EXTENSION+1)*SIDELEN,j*SIDELEN);
-                    glVertex2f(x+(EXTENSION+1)*SIDELEN,j*SIDELEN);
+                    Vertex(x-(EXTENSION+1)*SIDELEN,j*SIDELEN);
+                    Vertex(x+(EXTENSION+1)*SIDELEN,j*SIDELEN);
                 }
                 RenderEnd();
             }
@@ -477,8 +466,8 @@ void eGrid::display_simple( eCamera* cam, int viewer,bool floor,
 
         case rFLOOR_TEXTURE:
             TexMatrix();
-            glLoadIdentity();
-            glScalef(1/se_GridSize(),1/se_GridSize(),1.);
+            IdentityMatrix();
+            ScaleMatrix(1/se_GridSize(),1/se_GridSize(),1.);
 
             se_glFloorTexture();
             se_glFloorColor(flooralpha);
@@ -492,7 +481,7 @@ void eGrid::display_simple( eCamera* cam, int viewer,bool floor,
             if (f->visHeight[viewer]<z){
             glBegin(GL_TRIANGLES);
             for(int j=0;j<=2;j++){
-            glVertex3f(f->p[j]->x,f->p[j]->y,0);
+            Vertex(f->p[j]->x,f->p[j]->y,0);
             }
             glEnd();
             }
@@ -505,9 +494,9 @@ void eGrid::display_simple( eCamera* cam, int viewer,bool floor,
             se_glFloorColor(flooralpha);
 
             TexMatrix();
-            glLoadIdentity();
+            IdentityMatrix();
             REAL gs = 1/se_GridSize();
-            glScalef(0.01*gs,gs,1.);
+            ScaleMatrix(0.01*gs,gs,1.);
 
             se_glFloorTexture_a();
             infinity_xy_plane( cam->CameraPos(), cam->CameraDir()); 
@@ -515,25 +504,25 @@ void eGrid::display_simple( eCamera* cam, int viewer,bool floor,
             se_glFloorColor(flooralpha);
 
             TexMatrix();
-            glLoadIdentity();
-            glScalef(gs,.01*gs,1.);
+            IdentityMatrix();
+            ScaleMatrix(gs,.01*gs,1.);
 
             se_glFloorTexture_b();
 
-            glDepthFunc(GL_LEQUAL);
-            glBlendFunc(GL_SRC_ALPHA,GL_ONE);
+            RenderDepthFunc(GL_LEQUAL);
+            RenderBlendFunc(GL_SRC_ALPHA,GL_ONE);
             infinity_xy_plane( cam->CameraPos(), cam->CameraDir() );
-            glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
+            RenderBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
 
             break;
         }
     }
 
-    glEnable(GL_DEPTH_TEST);
-    glDepthMask(GL_TRUE);
+    RenderEnableState(GL_DEPTH_TEST);
+    RenderDepthMask(true);
 	
     TexMatrix();
-    glLoadIdentity();
+    IdentityMatrix();
     ModelMatrix();
 
     //  glDisable(GL_TEXTURE_GEN_S);
@@ -562,7 +551,7 @@ void eGrid::display_simple( eCamera* cam, int viewer,bool floor,
             //      glDisable(GL_TEXTURE_GEN_R);
 
             TexMatrix();
-            glLoadIdentity();
+            IdentityMatrix();
             ModelMatrix();
         }
     }
@@ -586,7 +575,7 @@ void eGrid::display_simple( eCamera* cam, int viewer,bool floor,
             }
         }
 
-        // glDisable(GL_CULL_FACE);
+        // RenderDisableState(GL_CULL_FACE);
         // draw_eWall(this,viewer,0,zNear,cam);
 
         /*
@@ -595,9 +584,9 @@ void eGrid::display_simple( eCamera* cam, int viewer,bool floor,
           glMatrixMode(GL_MODELVIEW);
           glPushMatrix();
           if (sg_netPlayerWalls(i)->Preliminary())
-        glTranslatef(0,0,4);
+        TranslateMatrix(0,0,4);
           else
-        glTranslatef(0,0,8);
+        TranslateMatrix(0,0,8);
           if (sg_netPlayerWalls(i)->Wall())
         sg_netPlayerWalls(i)->Wall()->RenderList(false);
           glPopMatrix();
@@ -628,44 +617,44 @@ void eGrid::display_simple( eCamera* cam, int viewer,bool floor,
 
     if (debug_grid){
         //glDisable(GL_TEXTURE);
-        glDisable(GL_TEXTURE_2D);
-        glDisable(GL_LIGHTING);
+        RenderDisableState(GL_TEXTURE_2D);
+        RenderDisableState(GL_LIGHTING);
         BeginLines();
 
         int i;
         for(i=edges.Len()-1;i>=0;i--){
             eHalfEdge *e=edges[i];
             if (e->Face())
-                glColor4f(1,1,1,1);
+                Color(1,1,1,1);
             else
-                glColor4f(0,0,1,1);
+                Color(0,0,1,1);
 
-            glVertex3f(e->Point()->x,e->Point()->y,10);
-            glVertex3f(e->Point()->x,e->Point()->y,15);
-            glVertex3f(e->Point()->x,e->Point()->y,.1);
-            glVertex3f(e->other->Point()->x,e->other->Point()->y,.1);
-            glVertex3f(e->other->Point()->x,e->other->Point()->y,10);
-            glVertex3f(e->other->Point()->x,e->other->Point()->y,15);
+            Vertex(e->Point()->x,e->Point()->y,10);
+            Vertex(e->Point()->x,e->Point()->y,15);
+            Vertex(e->Point()->x,e->Point()->y,.1);
+            Vertex(e->other->Point()->x,e->other->Point()->y,.1);
+            Vertex(e->other->Point()->x,e->other->Point()->y,10);
+            Vertex(e->other->Point()->x,e->other->Point()->y,15);
 
         }
 
         for(i=points.Len()-1;i>=0;i--){
             ePoint *p=points[i];
-            glColor4f(1,0,0,1);
-            glVertex3f(p->x,p->y,0);
-            glVertex3f(p->x,p->y,(p->GetRefcount()+1)*5);
+            Color(1,0,0,1);
+            Vertex(p->x,p->y,0);
+            Vertex(p->x,p->y,(p->GetRefcount()+1)*5);
         }
         /*
         for(int i=sg_netPlayerWalls.Len()-1;i>=0;i--){
           eEdge *e=sg_netPlayerWalls[i]->Edge();
-        glColor4f(0,1,0,1);
+        Color(0,1,0,1);
 
-          glVertex3f(e->Point()->x,e->Point()->y,5);
-          glVertex3f(e->Point()->x,e->Point()->y,10);
-          glVertex3f(e->Point()->x,e->Point()->y,10);
-          glVertex3f(e->other->Point()->x,e->other->Point()->y,10);
-          glVertex3f(e->other->Point()->x,e->other->Point()->y,10);
-          glVertex3f(e->other->Point()->x,e->other->Point()->y,5);
+          Vertex(e->Point()->x,e->Point()->y,5);
+          Vertex(e->Point()->x,e->Point()->y,10);
+          Vertex(e->Point()->x,e->Point()->y,10);
+          Vertex(e->other->Point()->x,e->other->Point()->y,10);
+          Vertex(e->other->Point()->x,e->other->Point()->y,10);
+          Vertex(e->other->Point()->x,e->other->Point()->y,5);
         }
         */
         RenderEnd();
@@ -689,10 +678,10 @@ void eGrid::Render( eCamera* cam, int viewer, REAL& zNear ){
 
 	if (sr_floorMirror){
 		ModelMatrix();
-		glScalef(1,1,-1);
+		ScaleMatrix(1,1,-1);
 
 		if (z>10) z=10;
-		glFrontFace((cam->MirrorView())?GL_CCW:GL_CW);
+		RenderFrontFace((cam->MirrorView())?GL_CCW:GL_CW);
 
 		bool us=false;
 		bool ls=false;
@@ -716,9 +705,9 @@ void eGrid::Render( eCamera* cam, int viewer, REAL& zNear ){
 					   sr_floorMirror>=rMIRROR_OBJECTS,
 					   zNear);
 		z=cam->CameraZ();
-		glFrontFace((cam->MirrorView())?GL_CW:GL_CCW);
+		RenderFrontFace((cam->MirrorView())?GL_CW:GL_CCW);
 		ModelMatrix();
-		glScalef(1,1,-1);
+		ScaleMatrix(1,1,-1);
 
 
 		cam->SetRenderingMain(true && cam->CameraMain());
@@ -730,7 +719,7 @@ void eGrid::Render( eCamera* cam, int viewer, REAL& zNear ){
 	}
 	else
 	{
-		glFrontFace((cam->MirrorView())?GL_CW:GL_CCW);
+		RenderFrontFace((cam->MirrorView())?GL_CW:GL_CCW);
 		cam->SetRenderingMain(true && cam->CameraMain());
 		display_simple(cam, viewer,true,
 					   sr_upperSky,sr_lowerSky,
@@ -762,15 +751,15 @@ void eViewerCrossesEdge::Render(){
   if (viewer==1){
     if (timeLeft>0){
       h=timeLeft+4;
-      glColor4f(0,0,1,.5);
+      Color(0,0,1,.5);
     }
     else{
       h=-timeLeft+4;
-      glColor4f(1,0,0,.5);
+      Color(1,0,0,.5);
     }
 
     //  else
-    //glColor4f(1,0,0,.5);
+    //Color(1,0,0,.5);
 
     static rTexture ArmageTron_invis_eWall(rTEX_WALL,"textures/eWall2.png",1,0);
     

@@ -35,6 +35,8 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
     #include "rSysdep.h"
     #include "rConsole.h"
     #include "rViewport.h"
+    #include "rRenderState.h"
+    #include "rRender.h"
     #include "tConfiguration.h"
     #include "tRecorder.h"
     #include "tSysTime.h"
@@ -59,30 +61,15 @@ tCONFIG_ENUM( rResolution );
 tCONFIG_ENUM( rColorDepth );
 tCONFIG_ENUM( rVSync );
 
-#if SDL_VERSION_ATLEAST(2,0,0)
+#ifndef DEDICATED
+// SDL3: always use SDL_Window and SDL_GLContext
 SDL_Window   *sr_screen=NULL;
-#ifndef DEDICATED
 SDL_GLContext sr_glcontext=NULL;
-#endif
-#else
-SDL_Surface  *sr_screen=NULL; // our window
-#endif
-
-#if ! SDL_VERSION_ATLEAST(2,0,1)
-// this flag was introduced in 2.0.1, we can live without
-#define SDL_WINDOW_ALLOW_HIGHDPI 0
-#endif
-
-#ifndef DEDICATED
-#ifndef SDL_OPENGL
-#error "need SDL 1.1"
-#endif
 
 static int default_texturemode = GL_LINEAR_MIPMAP_LINEAR;
-    #endif
+#endif // DEDICATED
 
 rDisplayListUsage sr_useDisplayLists=rDisplayList_Off;
-bool              sr_blacklistDisplayLists=false;
 
 static int width[ArmageTron_Custom+2]  = {0, 320, 320, 400, 512, 640, 800, 1024	, 1280, 1280, 1280, 1600, 1680, 2048,800,320};
 static int height[ArmageTron_Custom+2] = {0, 200, 240, 300, 384, 480, 600,  768	,  800,  854, 1024, 1200, 1050, 1572,600,200};
@@ -135,19 +122,8 @@ rScreenSettings currentScreensetting(sr_DesktopScreensizeSupported() ? ArmageTro
 bool sr_DesktopScreensizeSupported()
 {
 #ifndef DEDICATED
-#if SDL_VERSION_ATLEAST(2, 0, 0)
-    SDL_version sdlVersion;
-    SDL_GetVersion(&sdlVersion);
-#else
-    SDL_version const & sdlVersion = *SDL_Linked_Version();
-#endif
-
-    return
-    sdlVersion.major > 1 ||
-    ( sdlVersion.major == 1 &&
-      ( sdlVersion.minor > 2 ||
-        ( sdlVersion.minor == 2 &&
-          ( sdlVersion.patch >= 10 ) ) ) );
+    // SDL3 always supports desktop screen size
+    return true;
 #else
     return false;
 #endif
@@ -155,13 +131,11 @@ bool sr_DesktopScreensizeSupported()
 
 static int failed_attempts = 0;
 
-#if SDL_VERSION_ATLEAST(2, 0, 0)
 static tConfItem<int>  at_di("ARMAGETRON_DISPLAY_INDEX"	, currentScreensetting.displayIndex);
 static tConfItem<int>  at_ldi("ARMAGETRON_LAST_DISPLAY_INDEX"	, lastSuccess.displayIndex);
 
 static tConfItem<int>  at_rr("ARMAGETRON_REFRESH_RATE"	, currentScreensetting.refreshRate);
 static tConfItem<int>  at_lrr("ARMAGETRON_LAST_REFRESH_RATE"	, lastSuccess.refreshRate);
-#endif
 
 static tConfItem<rResolution> screenres("ARMAGETRON_SCREENMODE",currentScreensetting.res.res);
 static tConfItem<rResolution> screenresLast("ARMAGETRON_LAST_SCREENMODE",lastSuccess.res.res);
@@ -198,11 +172,6 @@ static tConfItem<rColorDepth> tc("COLORDEPTH",currentScreensetting.colorDepth);
 static tConfItem<rColorDepth> ltc("LAST_COLORDEPTH",lastSuccess.colorDepth);
 static tConfItem<rColorDepth> tzd("ZDEPTH",currentScreensetting.zDepth);
 static tConfItem<rColorDepth> ltzd("LAST_ZDEPTH",lastSuccess.zDepth);
-
-#if !SDL_VERSION_ATLEAST(2,0,0)
-static tConfItem<bool> check_errors("CHECK_ERRORS",currentScreensetting.checkErrors);
-static tConfItem<bool> check_errorsl("LAST_CHECK_ERRORS",lastSuccess.checkErrors);
-#endif
 
 static tConfItem<int> fa("FAILED_ATTEMPTS", failed_attempts);
 
@@ -395,9 +364,6 @@ rScreenSettings::rScreenSettings( rResolution r, bool fs, rColorDepth cd, bool c
 }
 
 void sr_ReinitDisplay(){
-#if !SDL_VERSION_ATLEAST(2, 0, 0)
-    sr_ExitDisplay();
-#endif
     if (!sr_InitDisplay()){
         tERR_ERROR("Oops. Failed to reinit video hardware. "
                    "Resetting to defaults..\n");
@@ -424,37 +390,12 @@ static tConfItem<bool> lsr("SOFTWARE_RENDERER",last_software_renderer);
 
 tString lastError("Unknown");
 
-#if SDL_VERSION_ATLEAST(2,0,0)
-#else
-#ifndef DEDICATED
-static int countBits(unsigned int count)
-{
-    int ret = 0;
-    while (count)
-    {
-        ret    += count & 1;
-        count >>= 1;
-    }
-
-    return ret;
-}
-#endif
-#endif
-
     #ifndef DEDICATED
-    #ifdef SDL_OPENGL
 // sets the number of vsync signals to wait for each frame
 static bool sr_SetSwapControl( int frames, bool after = false )
 {
-// use SDL, requires 1.2.10
-#if SDL_VERSION_ATLEAST( 1, 2, 10 )
-#if SDL_VERSION_ATLEAST( 2, 0, 0 )
-    return !SDL_GL_SetSwapInterval( frames );
-#else
-    SDL_GL_SetAttribute( SDL_GL_SWAP_CONTROL, frames );
-    return true;
-#endif
-#endif
+    // SDL3: Use SDL_GL_SetSwapInterval directly
+    return SDL_GL_SetSwapInterval( frames );
 }
 
 static bool sr_SetSwapControlAuto( bool after = false )
@@ -513,7 +454,6 @@ static void sr_CompleteGLAttributes()
 {
     sr_SetSwapControlAuto( true );
 }
-    #endif // SDL_OPENGL
     #endif // DEDICATED
 
 // flag indicating whether directX is supposed to be used for input (defaults to false, crashes on my Win7)
@@ -521,13 +461,13 @@ static void sr_CompleteGLAttributes()
 // static bool use_directx_back = false;
 
 #ifndef DEDICATED
-#if SDL_VERSION_ATLEAST(2,0,0)
 
 bool IsWindowActive(void) {
     Uint32 flags = 0;
 
     flags = SDL_GetWindowFlags(sr_screen);
-    if ((flags & SDL_WINDOW_SHOWN) && !(flags & SDL_WINDOW_MINIMIZED)) {
+    // SDL3: SDL_WINDOW_SHOWN is removed, check for not hidden and not minimized
+    if (!(flags & SDL_WINDOW_HIDDEN) && !(flags & SDL_WINDOW_MINIMIZED)) {
         return true;
     }
     return false;
@@ -540,21 +480,20 @@ int SDL_EnableUNICODE(int enable) {
     switch (enable) {
     case 1:
         SDL_enabled_UNICODE = 1;
-        SDL_StartTextInput();
+        // SDL3: SDL_StartTextInput takes window parameter
+        SDL_StartTextInput(sr_screen);
         break;
     case 0:
         SDL_enabled_UNICODE = 0;
-        SDL_StopTextInput();
+        SDL_StopTextInput(sr_screen);
         break;
     }
     return previous;
 }
 #endif
-#endif
 
 
 #ifndef DEDICATED
-#if SDL_VERSION_ATLEAST(2,0,0)
 static int CountBits(int toCount)
 {
     int ret = 0;
@@ -603,7 +542,7 @@ static bool lowlevel_sr_InitDisplay(){
     if( sr_screen )
     {
         // fetch actual display index in case user dragged window
-        int factualDisplayIndex = SDL_GetWindowDisplayIndex(sr_screen);
+        int factualDisplayIndex = AA_GetWindowDisplayIndex(sr_screen);
         if(factualDisplayIndex != lastFactualDisplayIndex)
         {
             currentScreensetting.displayIndex = factualDisplayIndex;
@@ -617,11 +556,11 @@ static bool lowlevel_sr_InitDisplay(){
         }
     }
 
-    if(0 > currentScreensetting.displayIndex || currentScreensetting.displayIndex >= SDL_GetNumVideoDisplays())
+    if(0 > currentScreensetting.displayIndex || currentScreensetting.displayIndex >= AA_GetNumVideoDisplays())
         currentScreensetting.displayIndex = 0;
     lastFactualDisplayIndex = currentScreensetting.displayIndex;
 
-    static SDL_DisplayMode desktopMode;
+    static const SDL_DisplayMode* desktopMode = nullptr;
 
     if ( sr_lastDisplayIndex != currentScreensetting.displayIndex )
     {
@@ -631,14 +570,16 @@ static bool lowlevel_sr_InitDisplay(){
         sr_desktopWidth = minWidth;
         sr_desktopHeight = minHeight;
 
-        if (!SDL_GetDesktopDisplayMode(currentScreensetting.displayIndex, &desktopMode)) {
-            sr_desktopWidth  = desktopMode.w;
-            sr_desktopHeight = desktopMode.h;
+        SDL_DisplayID displayID = AA_GetDisplayID(currentScreensetting.displayIndex);
+        desktopMode = SDL_GetDesktopDisplayMode(displayID);
+        if (desktopMode) {
+            sr_desktopWidth  = desktopMode->w;
+            sr_desktopHeight = desktopMode->h;
 
             int bpp;
             Uint32 Rmask, Gmask, Bmask, Amask;
 
-            if (SDL_PixelFormatEnumToMasks(desktopMode.format, &bpp, &Rmask, &Gmask, &Bmask, &Amask)) {
+            if (SDL_GetMasksForPixelFormat(desktopMode->format, &bpp, &Rmask, &Gmask, &Bmask, &Amask)) {
                 // desktopCD    = bpp;
                 desktopCD_R  = CountBits(Rmask);
                 desktopCD_G  = CountBits(Gmask);
@@ -649,7 +590,8 @@ static bool lowlevel_sr_InitDisplay(){
 
     // determine layout of current screen
     SDL_Rect screenBounds;
-    SDL_GetDisplayBounds(currentScreensetting.displayIndex, &screenBounds);
+    SDL_DisplayID currentDisplayID = AA_GetDisplayID(currentScreensetting.displayIndex);
+    SDL_GetDisplayBounds(currentDisplayID, &screenBounds);
 
     // default start window size and position
     int defaultWidth = sr_desktopWidth;
@@ -733,14 +675,14 @@ static bool lowlevel_sr_InitDisplay(){
 
         sr_SetGLAttributes( singleCD_R, singleCD_G, singleCD_B, zDepth );
 
-        int attrib=SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE;
+        SDL_WindowFlags attrib = SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE;
 
         if(highDPI)
         {
-            attrib |= SDL_WINDOW_ALLOW_HIGHDPI;
+            attrib |= SDL_WINDOW_HIGH_PIXEL_DENSITY;
         }
 
-        SDL_SetRelativeMouseMode(SDL_FALSE);
+        // Note: SDL_SetRelativeMouseMode will be set after window creation
 
     #ifdef FORCE_WINDOW
     #ifdef WIN32
@@ -754,23 +696,35 @@ static bool lowlevel_sr_InitDisplay(){
         // int CD = fullCD;
 
 #ifdef FORCE_WINDOW_X
-        #undef SDL_WINDOW_FULLSCREEN_DESKTOP
-        #define SDL_WINDOW_FULLSCREEN_DESKTOP 0
-        #undef SDL_WINDOW_FULLSCREEN
-        #define SDL_WINDOW_FULLSCREEN 0
+        // Force windowed mode for debugging
+        attrib &= ~SDL_WINDOW_FULLSCREEN;
 #endif
 
         // try fullscreen first if requested and sensible (only display 0 is supported)
         if (currentScreensetting.fullscreen && currentScreensetting.displayIndex == 0)
         {
-            sr_screen = SDL_CreateWindow("", defaultX, defaultY, sr_desktopWidth, sr_desktopHeight, attrib | SDL_WINDOW_FULLSCREEN_DESKTOP);
+            // SDL3: Create window then set fullscreen mode
+            sr_screen = SDL_CreateWindow("", sr_desktopWidth, sr_desktopHeight, attrib | SDL_WINDOW_FULLSCREEN);
+            if (sr_screen)
+            {
+                // Set desktop fullscreen mode (NULL for borderless fullscreen)
+                SDL_SetWindowFullscreenMode(sr_screen, nullptr);
+                SDL_SetWindowPosition(sr_screen, defaultX, defaultY);
+            }
         }
 
         // only reinit the screen if the desktop res detection hasn't left us
         // with a perfectly good one.
-        if (!sr_screen &&
-            !(sr_screen = SDL_CreateWindow("", defaultX, defaultY, defaultWidth, defaultHeight, attrib))
-            )
+        if (!sr_screen)
+        {
+            sr_screen = SDL_CreateWindow("", defaultWidth, defaultHeight, attrib);
+            if (sr_screen)
+            {
+                SDL_SetWindowPosition(sr_screen, defaultX, defaultY);
+            }
+        }
+
+        if (!sr_screen)
         {
             lastError.Clear();
             lastError << "Couldn't set video mode: ";
@@ -787,7 +741,7 @@ static bool lowlevel_sr_InitDisplay(){
     if(!sr_screen)
         return false;
 
-    if (SDL_GetWindowDisplayIndex(sr_screen) != currentScreensetting.displayIndex ||
+    if (AA_GetWindowDisplayIndex(sr_screen) != currentScreensetting.displayIndex ||
         (sr_lastDisplayIndex >= 0 && sr_lastDisplayIndex != currentScreensetting.displayIndex) ||
         (currentScreensetting.fullscreen && !lastSuccess.fullscreen)
         )
@@ -809,37 +763,37 @@ static bool lowlevel_sr_InitDisplay(){
         // do we need a custom display mode? if a display mode
         // is set, yes, but also if a non-default custom refresh rate
         // is set.
-        if ( sr_screenWidthInPoints + sr_screenHeightInPoints > 0 || (currentScreensetting.refreshRate != desktopMode.refresh_rate && currentScreensetting.refreshRate > 0))
+        float desktopRefreshRate = desktopMode ? desktopMode->refresh_rate : 60.0f;
+        if ( sr_screenWidthInPoints + sr_screenHeightInPoints > 0 || (currentScreensetting.refreshRate != static_cast<int>(desktopRefreshRate) && currentScreensetting.refreshRate > 0))
         {
             fullscreenSuccess = false;
 
             // find best display mode
-            SDL_DisplayMode desiredMode, mode, lastMode;
-            desiredMode.format = 0;
-            desiredMode.w = sr_screenWidthInPoints;
-            desiredMode.h = sr_screenHeightInPoints;
-            if ( sr_screenWidthInPoints + sr_screenHeightInPoints <= 0)
+            int desiredW = sr_screenWidthInPoints;
+            int desiredH = sr_screenHeightInPoints;
+            if ( sr_screenWidthInPoints + sr_screenHeightInPoints <= 0 && desktopMode)
             {
-                desiredMode.w = desktopMode.w;
-                desiredMode.h = desktopMode.h;
+                desiredW = desktopMode->w;
+                desiredH = desktopMode->h;
             }
-            else
+
+            SDL_DisplayID currentDisplayID = AA_GetDisplayID(currentScreensetting.displayIndex);
+            // SDL3: SDL_GetClosestFullscreenDisplayMode returns bool and takes output param
+            SDL_DisplayMode closestMode;
+            bool foundClosest = SDL_GetClosestFullscreenDisplayMode(
+                currentDisplayID, desiredW, desiredH,
+                static_cast<float>(currentScreensetting.refreshRate), true, &closestMode);
+            const SDL_DisplayMode *closest = foundClosest ? &closestMode : nullptr;
+            if(foundClosest)
             {
-                desiredMode.w = sr_screenWidthInPoints;
-                desiredMode.h = sr_screenHeightInPoints;
-            }
-            desiredMode.refresh_rate = currentScreensetting.refreshRate;
-            desiredMode.driverdata = NULL;
-            SDL_DisplayMode *closest = SDL_GetClosestDisplayMode(currentScreensetting.displayIndex, &desiredMode, &mode);
-            if(closest)
-            {
-                SDL_GetWindowDisplayMode(sr_screen, &lastMode);
-                if(lastMode.format != closest->format ||
-                   lastMode.w != closest->w ||
-                   lastMode.h != closest->h ||
-                   lastMode.refresh_rate != closest->refresh_rate)
+                const SDL_DisplayMode *lastMode = SDL_GetWindowFullscreenMode(sr_screen);
+                if(!lastMode ||
+                   lastMode->format != closest->format ||
+                   lastMode->w != closest->w ||
+                   lastMode->h != closest->h ||
+                   lastMode->refresh_rate != closest->refresh_rate)
                 {
-                    SDL_SetWindowFullscreen(sr_screen, 0);
+                    SDL_SetWindowFullscreen(sr_screen, false);
                     SDL_Delay(100);
                     SDL_PumpEvents();
                 }
@@ -848,14 +802,14 @@ static bool lowlevel_sr_InitDisplay(){
                 sr_screenWidthInPoints = closest->w;
                 sr_screenHeightInPoints = closest->h;
 
-                if(0 == SDL_SetWindowDisplayMode(sr_screen, closest))
+                if(SDL_SetWindowFullscreenMode(sr_screen, closest))
                 {
                     SDL_Delay(100);
                     SDL_PumpEvents();
                     SDL_SetWindowSize(sr_screen, sr_screenWidthInPoints, sr_screenHeightInPoints);
                     SDL_Delay(100);
                     SDL_PumpEvents();
-                    fullscreenSuccess = (0 == SDL_SetWindowFullscreen(sr_screen, SDL_WINDOW_FULLSCREEN));
+                    fullscreenSuccess = SDL_SetWindowFullscreen(sr_screen, true);
                 }
             }
 
@@ -864,13 +818,14 @@ static bool lowlevel_sr_InitDisplay(){
                 lastError.Clear();
                 lastError << "Couldn't set video mode: ";
                 lastError << SDL_GetError();
-                std::cerr << lastError << '\n';
+                std::cerr << static_cast<const char*>(lastError) << '\n';
             }
         }
         else
         {
-            // simply set fullscreen mode
-            fullscreenSuccess = (0 == SDL_SetWindowFullscreen(sr_screen, SDL_WINDOW_FULLSCREEN_DESKTOP));
+            // simply set fullscreen mode (desktop/borderless fullscreen via NULL mode)
+            SDL_SetWindowFullscreenMode(sr_screen, nullptr);
+            fullscreenSuccess = SDL_SetWindowFullscreen(sr_screen, true);
         }
 
         // if desktop resolution was selected or custom mode setting failed, pick desktop mode with explicit resolution
@@ -878,26 +833,29 @@ static bool lowlevel_sr_InitDisplay(){
         {
             sr_screenWidthInPoints = sr_desktopWidth;
             sr_screenHeightInPoints = sr_desktopHeight;
-            SDL_SetWindowFullscreen(sr_screen, SDL_WINDOW_FULLSCREEN_DESKTOP);
-            SDL_SetWindowFullscreen(sr_screen, 0);
+            SDL_SetWindowFullscreenMode(sr_screen, nullptr);
+            SDL_SetWindowFullscreen(sr_screen, false);
             SDL_Delay(100);
             SDL_PumpEvents();
             SDL_SetWindowSize(sr_screen, sr_screenWidthInPoints, sr_screenHeightInPoints);
             SDL_Delay(100);
             SDL_PumpEvents();
-            fullscreenSuccess = (0 == SDL_SetWindowFullscreen(sr_screen, SDL_WINDOW_FULLSCREEN_DESKTOP));
+            SDL_SetWindowFullscreenMode(sr_screen, nullptr);
+            fullscreenSuccess = SDL_SetWindowFullscreen(sr_screen, true);
         }
 
         if(fullscreenSuccess)
         {
-            SDL_SetRelativeMouseMode(SDL_TRUE);
+            // SDL3: Sync window to ensure fullscreen mode change is complete
+            SDL_SyncWindow(sr_screen);
+            SDL_SetWindowRelativeMouseMode(sr_screen, true);
         }
         else
         {
             lastError.Clear();
             lastError << "Couldn't set desktop video mode: ";
             lastError << SDL_GetError();
-            std::cerr << lastError << '\n';
+            std::cerr << static_cast<const char*>(lastError) << '\n';
 
             currentScreensetting.fullscreen = false;
 
@@ -908,7 +866,7 @@ static bool lowlevel_sr_InitDisplay(){
     if (!currentScreensetting.fullscreen)
     {
         // Set windowed mode and size accordingly
-        if (!SDL_SetWindowFullscreen(sr_screen, 0))
+        if (SDL_SetWindowFullscreen(sr_screen, false))
         {
             SDL_SetWindowSize(sr_screen, sr_screenWidthInPoints, sr_screenHeightInPoints);
             {
@@ -938,11 +896,9 @@ static bool lowlevel_sr_InitDisplay(){
                 }
             }
 
-#if SDL_VERSION_ATLEAST(2, 0, 5)
             // we're already setting the relevant flag on creation, but maybe it gets lost in fullscreen mode
-            SDL_SetWindowResizable(sr_screen, SDL_TRUE);
-#endif
-            SDL_SetRelativeMouseMode(SDL_FALSE);
+            SDL_SetWindowResizable(sr_screen, true);
+            SDL_SetWindowRelativeMouseMode(sr_screen, false);
 
         }
         else
@@ -950,18 +906,23 @@ static bool lowlevel_sr_InitDisplay(){
             lastError.Clear();
             lastError << "Couldn't set windowed mode: ";
             lastError << SDL_GetError();
-            std::cerr << lastError << '\n';
+            std::cerr << static_cast<const char*>(lastError) << '\n';
             return false;
         }
     }
+
+    // SDL3: Synchronize window state on async windowing systems (Wayland, etc.)
+    // This ensures fullscreen/windowed mode changes are complete before continuing
+    SDL_SyncWindow(sr_screen);
 
     {
         static SDL_Window *lastScreen = NULL;
         if(lastScreen != sr_screen)
         {
             if(sr_glcontext)
-                SDL_GL_DeleteContext(sr_glcontext);
+                SDL_GL_DestroyContext(sr_glcontext);
             sr_glcontext = SDL_GL_CreateContext( sr_screen );
+            lastScreen = sr_screen;
         }
         if(!sr_glcontext)
         {
@@ -971,6 +932,9 @@ static bool lowlevel_sr_InitDisplay(){
             std::cerr << lastError << '\n';
             return false;
         }
+
+        // SDL3: Ensure context is current after mode changes (some backends may require this)
+        SDL_GL_MakeCurrent(sr_screen, sr_glcontext);
 
         sr_CompleteGLAttributes();
     }
@@ -1011,31 +975,18 @@ static bool lowlevel_sr_InitDisplay(){
     gl_version    << reinterpret_cast<const char *>(glGetString(GL_VERSION));
     gl_extensions << reinterpret_cast<const char *>(glGetString(GL_EXTENSIONS));
 
-    // display list blacklist
-    sr_blacklistDisplayLists=false;
-
-    if(strstr(gl_version,"Mesa 7.0") || strstr(gl_version,"Mesa 7.1"))
-    {
-        // mesa DRI and software has problems in the 7.0/7.1 series
-        sr_blacklistDisplayLists=true;
-    }
-
-    if(strstr(gl_vendor,"SiS"))
-    {
-        // almost nobody has those cards/chips, and we have
-        // at least one bluescreen problem reported.
-        sr_blacklistDisplayLists=true;
-    }
+    // Display lists are not used in GL3 renderer
 
 
 #ifndef WIN32
     if(!strstr(gl_renderer,"Voodoo3"))
     #endif
     {
+        // SDL3: SDL_ShowCursor/SDL_HideCursor take no arguments
         if(currentScreensetting.fullscreen)
-            SDL_ShowCursor(0);
+            SDL_HideCursor();
         else
-            SDL_ShowCursor(1);
+            SDL_ShowCursor();
     }
 
     #ifdef WIN32
@@ -1118,6 +1069,9 @@ static bool lowlevel_sr_InitDisplay(){
         SDL_Delay(100);
         SDL_PumpEvents();
     }
+
+    // Update drawable size before resetting render state to ensure correct viewport
+    sr_GetDrawableSize();
 
     sr_ResetRenderState(true);
 
@@ -1134,357 +1088,6 @@ static bool lowlevel_sr_InitDisplay(){
 
     return true;
 }
-#else // #if SDL_VERSION_ATLEAST(2,0,0)
-static bool lowlevel_sr_InitDisplay(){
-    rScreenSize & res = currentScreensetting.fullscreen ? currentScreensetting.res : currentScreensetting.windowSize;
-
-    // update pixel aspect ratio
-    if ( res.res != ArmageTron_Invalid  && size_t(res.res) < sizeof(aspect)/sizeof(aspect[0]) )
-        currentScreensetting.aspect = aspect[res.res];
-
-    res.UpdateSize();
-    sr_screenWidthInPoints = res.width;
-    sr_screenHeightInPoints= res.height;
-
-    // desktop color depth
-    static int desktopCD_R = 5;
-    static int desktopCD_G = 5;
-    static int desktopCD_B = 5;
-    static int desktopCD   = 16;
-    // desktop resolution
-    static int sr_desktopWidth = 0, sr_desktopHeight = 0;
-
-    static const int minWidth = 640;
-    static const int minHeight = 480;
-
-    // determine those values
-    if ( sr_desktopWidth == 0 && !sr_screen )
-    {
-        // select sane defaults in case the following operation fails
-        sr_desktopWidth = minWidth;
-        sr_desktopHeight = minHeight;
-
-        const SDL_VideoInfo* videoInfo     = SDL_GetVideoInfo( );
-        if( videoInfo )
-        {
-            const SDL_PixelFormat* pixelFormat = videoInfo->vfmt;
-
-            // don't accept anything less than 15 bpp, OpenGL doesn't like indexed colors.
-            if( pixelFormat && 15 <= pixelFormat->BitsPerPixel && NULL == pixelFormat->palette )
-            {
-                desktopCD    = pixelFormat->BitsPerPixel;
-                desktopCD_R  = countBits(pixelFormat->Rmask);
-                desktopCD_G  = countBits(pixelFormat->Gmask);
-                desktopCD_B  = countBits(pixelFormat->Bmask);
-            }
-
-            // the struct components we read here only exist since
-            // SDL 1.2.10. The version check here is to safeguard against
-            // code compiled against SDL 1.2.10, but linked with an earlier
-            // version, accessing data out of bounds.
-#if SDL_VERSION_ATLEAST(1, 2, 10)
-            if( sr_DesktopScreensizeSupported() )
-            {
-                sr_desktopWidth  = videoInfo->current_w;
-                sr_desktopHeight = videoInfo->current_h;
-            }
-#endif
-        }
-    }
-
-    if (!sr_screen)
-    {
-        int singleCD_R	= 5;
-        int singleCD_G	= 5;
-        int singleCD_B	= 5;
-        int fullCD		= 16;
-        int zDepth		= 16;
-
-        switch (currentScreensetting.colorDepth)
-        {
-        case ArmageTron_ColorDepth_16:
-            // parameters already set for this depth
-            break;
-        case ArmageTron_ColorDepth_Desktop:
-            {
-                fullCD     = desktopCD;
-                singleCD_R = desktopCD_R;
-                singleCD_G = desktopCD_G;
-                singleCD_B = desktopCD_B;
-            }
-            break;
-        case ArmageTron_ColorDepth_32:
-            singleCD_R	= 8;
-            singleCD_G	= 8;
-            singleCD_B	= 8;
-            fullCD		= 24;
-            zDepth		= 32;
-            break;
-        }
-
-        switch ( currentScreensetting.zDepth )
-        {
-        case ArmageTron_ColorDepth_16: zDepth = 16; break;
-        case ArmageTron_ColorDepth_32: zDepth = 32; break;
-        default: break;
-        }
-
-        sr_SetGLAttributes( singleCD_R, singleCD_G, singleCD_B, zDepth );
-
-        /*
-          #ifdef POWERPAK_DEB
-          PD_SetGFXMode(sr_screenWidthInPoints, sr_screenHeightInPoints, 32, PD_DEFAULT);
-          sr_screen=DoubleBuffer;
-          #else
-        */
-
-        int attrib;
-
-#ifndef FORCE_WINDOW
-        if (currentScreensetting.fullscreen)
-        {
-            attrib=SDL_OPENGL | SDL_FULLSCREEN;
-        }
-        else
-#endif
-        {
-            attrib=SDL_OPENGL;
-        }
-
-    #ifdef FORCE_WINDOW
-    #ifdef WIN32
-        //		sr_screenWidthInPoints  = 400;
-        //		sr_screenHeightInPoints = 300;
-    #else
-        //		sr_screenWidthInPoints  = minWidth;
-        //		sr_screenHeightInPoints = 480;
-    #endif
-    #endif
-        int CD = fullCD;
-
-        // only check for errors if requested and if we're not about to set the
-        // desktop resolution, where SDL_VideoModeOK apparently doesn't work.
-        if (currentScreensetting.checkErrors && sr_screenWidthInPoints + sr_screenHeightInPoints > 0)
-        {
-            // check if the video mode should be OK:
-            CD = SDL_VideoModeOK
-                 (sr_screenWidthInPoints, sr_screenHeightInPoints,   fullCD,
-                  attrib);
-
-            // if not quite right
-            if (CD < 15){
-                // check if the other fs/windowed mode is better
-                int CD_fsinv = SDL_VideoModeOK
-                               (sr_screenWidthInPoints, sr_screenHeightInPoints,   fullCD,
-                                attrib^SDL_FULLSCREEN);
-
-                if (CD_fsinv >= 15){
-                    // yes! change the mode
-                    currentScreensetting.fullscreen=!currentScreensetting.fullscreen;
-                    attrib ^= SDL_FULLSCREEN;
-                    CD = CD_fsinv;
-                }
-            }
-
-            if (CD < fullCD && currentScreensetting.colorDepth != ArmageTron_ColorDepth_16)
-            {
-                currentScreensetting.colorDepth = ArmageTron_ColorDepth_16;
-
-                sr_SetGLAttributes( 5, 5, 5, 16 );
-            }
-        }
-
-        // if desktop resolution was selected, pick it
-        if ( sr_screenWidthInPoints + sr_screenHeightInPoints == 0 )
-        {
-            sr_screenWidthInPoints = sr_desktopWidth;
-            sr_screenHeightInPoints = sr_desktopHeight;
-        }
-        else
-        {
-            // have the screen reinited
-            sr_screen = NULL;
-        }
-
-        // only reinit the screen if the desktop res detection hasn't left us
-        // with a perfectly good one.
-        if ( !sr_screen && (sr_screen=SDL_SetVideoMode (sr_screenWidthInPoints, sr_screenHeightInPoints, CD, attrib)) == NULL) {
-            if((sr_screen=SDL_SetVideoMode (sr_screenWidthInPoints, sr_screenHeightInPoints, CD, attrib^SDL_FULLSCREEN))==NULL ) {
-                lastError.Clear();
-                lastError << "Couldn't set video mode: ";
-                lastError << SDL_GetError();
-                std::cerr << lastError << '\n';
-                return false;
-            }
-            else
-            {
-                currentScreensetting.fullscreen=!currentScreensetting.fullscreen;
-            }
-        }
-
-        sr_SetWindowTitle();
-
-        sr_CompleteGLAttributes();
-
-        SDL_EnableUNICODE(1);
-    }
-
-    #ifndef DEDICATED
-    gl_vendor.Clear();
-    gl_renderer.Clear();
-    gl_version.Clear();
-    gl_extensions.Clear();
-    renderer_identification.Clear();
-
-    // sanity check texture modes
-    for(int i=rTextureGroups::TEX_GROUPS-1; i>=0; --i)
-    {
-        int & texmode = rTextureGroups::TextureMode[i];
-
-        // don't do anything for deliberately disabled textures
-        if( i == rTextureGroups::TEX_FONT || texmode >= 0 )
-        {
-            // to default if the modes have been reset for some reason
-            if( texmode == 0 )
-            {
-                texmode = default_texturemode;
-            }
-            if( texmode < GL_NEAREST )
-            {
-                texmode = GL_NEAREST;
-            }
-            if( texmode > GL_LINEAR_MIPMAP_LINEAR )
-            {
-                texmode = GL_LINEAR_MIPMAP_LINEAR;
-            }
-        }
-    }
-
-    gl_vendor     << reinterpret_cast<const char *>(glGetString(GL_VENDOR));
-    gl_renderer   << reinterpret_cast<const char *>(glGetString(GL_RENDERER));
-    gl_version    << reinterpret_cast<const char *>(glGetString(GL_VERSION));
-    gl_extensions << reinterpret_cast<const char *>(glGetString(GL_EXTENSIONS));
-
-    // display list blacklist
-    sr_blacklistDisplayLists=false;
-
-    if(strstr(gl_version,"Mesa 7.0") || strstr(gl_version,"Mesa 7.1"))
-    {
-        // mesa DRI and software has problems in the 7.0/7.1 series
-        sr_blacklistDisplayLists=true;
-    }
-
-    if(strstr(gl_vendor,"SiS"))
-    {
-        // almost nobody has those cards/chips, and we have
-        // at least one bluescreen problem reported.
-        sr_blacklistDisplayLists=true;
-    }
-
-
-#ifndef WIN32
-    if(!strstr(gl_renderer,"Voodoo3"))
-    #endif
-    {
-        if(currentScreensetting.fullscreen)
-            SDL_ShowCursor(0);
-        else
-            SDL_ShowCursor(1);
-    }
-
-    #ifdef WIN32
-    renderer_identification << "WIN32 ";
-    #else
-    #ifdef MACOSX
-    renderer_identification << "MACOSX ";
-    #else
-    renderer_identification << "LINUX ";
-    #endif
-    #endif
-    renderer_identification << rRenderIdCallback::RenderId() << ' ';
-    renderer_identification << "SDL 1.2\n";
-    renderer_identification << "CD=" << currentScreensetting.colorDepth  << '\n';
-    renderer_identification << "FS=" << currentScreensetting.fullscreen  << '\n';
-    renderer_identification << "GL_VENDOR=" << gl_vendor   << '\n';
-    renderer_identification << "GL_RENDERER=" << gl_renderer << '\n';
-    renderer_identification << "GL_VERSION=" << gl_version  << '\n';
-    #endif
-
-    if (// test for Windows software GL (be a little flexible...)
-        (
-            strstr(gl_vendor,"icrosoft") || strstr(gl_vendor,"SGI")
-        )
-        && strstr(gl_renderer,"eneric")
-    )
-        software_renderer=true;
-
-    if ( // test for Mesa software GL
-        strstr(gl_vendor,"rian") && strstr(gl_renderer,"X11") &&
-        strstr(gl_renderer,"esa")
-    )
-        software_renderer=true;
-
-    if ( // test for Mesa software GL, new versions
-        strstr(gl_vendor,"Mesa") &&
-        strstr(gl_renderer,"Software Rasterizer")
-        )
-        software_renderer=true;
-
-    if ( // test for GLX software GL
-        strstr(gl_renderer,"GLX") &&
-        strstr(gl_renderer,"ndirect") &&
-        strstr(gl_renderer,"esa")
-    )
-        software_renderer=true;
-
-    // disable storage of non-alpha textures on Savage MX
-    if ( strstr( gl_renderer, "SavageMX" ) )
-    {
-        rISurfaceTexture::storageHack_ = true;
-    }
-
-    // fonts look best in bilinear filtering, no mipmaps
-    if ( rTextureGroups::TextureMode[rTextureGroups::TEX_FONT] > GL_LINEAR )
-        rTextureGroups::TextureMode[rTextureGroups::TEX_FONT] = GL_LINEAR;
-
-    // disable trilinear filtering for ATI cards
-    if ( strstr( gl_vendor, "ATI" ) )
-    {
-        default_texturemode = GL_LINEAR_MIPMAP_NEAREST;
-    }
-
-    // wait for activation if we were ALT-Tabbed away:
-    while ( (SDL_GetAppState() & SDL_APPACTIVE) == 0)
-    {
-        SDL_Delay(100);
-        SDL_PumpEvents();
-    }
-
-    if (software_renderer && !last_software_renderer && !tRecorder::IsPlayingBack())
-        sr_LoadDefaultConfig();
-
-    last_software_renderer=software_renderer;
-
-
-    // wait for activation if we were ALT-Tabbed away:
-    while ( (SDL_GetAppState() & SDL_APPACTIVE) == 0)
-    {
-        SDL_Delay(100);
-        SDL_PumpEvents();
-    }
-
-    sr_ResetRenderState(true);
-
-    rCallbackAfterScreenModeChange::Exec();
-
-    lastSuccess=currentScreensetting;
-    failed_attempts = 0;
-//    sr_useDirectX = use_directx_back;
-    st_SaveConfig();
-
-    return true;
-}
-#endif // #if SDL_VERSION_ATLEAST(2,0,0)
 #else // #ifdef DEDICATED
 static bool lowlevel_sr_InitDisplay()
 {
@@ -1520,27 +1123,6 @@ bool sr_InitDisplay(){
         // prepare for crash, note failure and save config
         failed_attempts++;
         st_SaveConfig();
-
-    #ifdef MACOSX
-    #if !SDL_VERSION_ATLEAST(2,0,0)
-        // init the screen once in windowed mode
-        static bool first = true;
-        if ( first && currentScreensetting.fullscreen )
-        {
-            first = false;
-            currentScreensetting.fullscreen = false;
-
-            sr_LockSDL();
-            if (lowlevel_sr_InitDisplay())
-            {
-                sr_ExitDisplay();
-            }
-            sr_UnlockSDL();
-
-            currentScreensetting.fullscreen = true;
-        }
-    #endif
-    #endif
 
         auto Success = [&]()
         {
@@ -1593,24 +1175,18 @@ void sr_ExitDisplay(){
 
     if (sr_screen){
         sr_LockSDL();
-#if SDL_VERSION_ATLEAST(2,0,0)
-        SDL_SetWindowFullscreen(sr_screen, 0);
-        SDL_SetRelativeMouseMode(SDL_FALSE);
+        // SDL3 cleanup
+        SDL_SetWindowFullscreen(sr_screen, false);
+        // SDL3: SDL_SetRelativeMouseMode → SDL_SetWindowRelativeMouseMode
+        SDL_SetWindowRelativeMouseMode(sr_screen, false);
         SDL_DestroyWindow(sr_screen);
-#else
-        // z-man: according to man SDL_SetVideoSurface, screen should not bee freed.
-        // SDL_FreeSurface(sr_screen);
-        sr_screen=NULL;
-#endif
         sr_UnlockSDL();
-        //SDL_Quit();
     }
 
-#if SDL_VERSION_ATLEAST(2,0,0)
     if(sr_glcontext)
-        SDL_GL_DeleteContext(sr_glcontext);
+        // SDL3: SDL_GL_DeleteContext → SDL_GL_DestroyContext
+        SDL_GL_DestroyContext(sr_glcontext);
     sr_glcontext = nullptr;
-#endif
 
     #endif
 }
@@ -1618,13 +1194,12 @@ void sr_ExitDisplay(){
 void sr_GetDrawableSize()
 {
 #ifndef DEDICATED
-#if SDL_VERSION_ATLEAST(2,0,1)
     if(sr_screen)
     {
-        SDL_GL_GetDrawableSize(sr_screen, &sr_screenWidth, &sr_screenHeight);
+        // SDL3: SDL_GL_GetDrawableSize → SDL_GetWindowSizeInPixels
+        SDL_GetWindowSizeInPixels(sr_screen, &sr_screenWidth, &sr_screenHeight);
         return;
     }
-#endif
     sr_screenWidth = sr_screenWidthInPoints;
     sr_screenHeight = sr_screenHeightInPoints;
 #endif
@@ -1701,10 +1276,8 @@ void sr_LoadDefaultConfig(){
         //sr_lineAntialias=rFEAT_OFF;
     }
     else if(strstr(gl_vendor,"NVIDIA")){
-        // infinity , display lists and glFlush swapping work for NVIDIA
+        // infinity plane works for NVIDIA
         sr_infinityPlane=true;
-        sr_useDisplayLists=rDisplayList_CAC;
-        // rSysDep::swapMode_=rSysDep::rSwap_glFlush;
     }
     #ifdef MACOSX
     else if(strstr(gl_vendor,"ATI")){
@@ -1715,13 +1288,6 @@ void sr_LoadDefaultConfig(){
     else if(strstr(gl_vendor,"Matrox")){
         sr_floorDetail = rFLOOR_TEXTURE;  // double textured floor does not work
     }
-
-    /*
-    else if(strstr(gl_version,"Mesa"))
-    {
-        sr_useDisplayLists=rDisplayList_Off;
-    }
-    */
 }
 
 void sr_ResetRenderState(bool menu){
@@ -1730,57 +1296,51 @@ void sr_ResetRenderState(bool menu){
     #ifndef DEDICATED
 
     // Z-Buffering and perspective correction
+    // Use renderer abstraction to ensure gl3Renderer state tracking is updated
 
     if (menu){
-        glDisable(GL_DEPTH_TEST);
-        glHint (GL_PERSPECTIVE_CORRECTION_HINT, GL_FASTEST);
-        glViewport (0, 0, GLsizei(sr_screenWidth), GLsizei(sr_screenHeight));
+        RenderDisableState(GL_DEPTH_TEST);
+        RenderHint(GL_PERSPECTIVE_CORRECTION_HINT, GL_FASTEST);
+        RenderViewport(0, 0, sr_screenWidth, sr_screenHeight);
     }
     else{
-        glEnable(GL_DEPTH_TEST);
-        glDepthFunc(GL_LEQUAL);
+        RenderEnableState(GL_DEPTH_TEST);
+        RenderDepthFunc(GL_LEQUAL);
     }
 
     if (sr_dither)
-        glEnable(GL_DITHER);
+        RenderEnableState(GL_DITHER);
     else
-        glDisable(GL_DITHER);
+        RenderDisableState(GL_DITHER);
 
-    glDisable(GL_LIGHTING);
+    RenderDisableState(GL_LIGHTING);
 
     // disable texture mapping (selecting textures will reactivate it)
+    RenderDisableState(GL_TEXTURE_2D);
 
-    //  glDisable(GL_TEXTURE);
-    glDisable(GL_TEXTURE_2D);
-
-
-    // flat or smooth shading
-    if (sr_smoothShading)
-        glShadeModel(GL_SMOOTH);
-    else
-        glShadeModel(GL_FLAT);
+    // Note: Flat/smooth shading is always smooth in GL3 renderer (vertex color interpolation)
+    // The RenderShadeModel calls have been removed as they are no-ops in the modern renderer
 
     // alpha blending
     if (sr_alphaBlend){
-        glEnable(GL_ALPHA_TEST);
-        glAlphaFunc(GL_GREATER,0);
-        glEnable(GL_BLEND);
-        glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
+        RenderAlphaFunc(GL_GREATER, 0);
+        RenderEnableState(GL_BLEND);
+        RenderBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     }
     else{
-        glDisable(GL_ALPHA_TEST);
-        glDisable(GL_BLEND);
+        RenderDisableState(GL_ALPHA_TEST);
+        RenderDisableState(GL_BLEND);
     }
 
     // reset matrices
-    glMatrixMode(GL_TEXTURE);
-    glLoadIdentity();
+    TexMatrix();
+    IdentityMatrix();
 
-    glMatrixMode(GL_PROJECTION);
-    glLoadIdentity();
+    ProjMatrix();
+    IdentityMatrix();
 
-    glMatrixMode(GL_MODELVIEW);
-    glLoadIdentity();
+    ModelMatrix();
+    IdentityMatrix();
     #endif
 }
 
@@ -1843,18 +1403,6 @@ void sr_Activate(bool active)
         rCallbackBeforeScreenModeChange::Exec();
 
     // Jonathans fullscreen bugfix.
-    // z-man's ammendmend: apparently, doing this in Linux is painful as well.
-    // Only on Windows, you get a deactivation event when you ALT-TAB away
-    // from th application, then iconification is the right thing to do.
-    // On Linux at least, there is no standard alt-tab for fullscreen applications.
-    #ifdef WIN32
-    #if !SDL_VERSION_ATLEAST(2,0,0)
-    if ( currentScreensetting.fullscreen && !active )
-    {
-        SDL_WM_IconifyWindow();
-    }
-    #endif
-    #endif
     #endif
 }
 
@@ -1880,11 +1428,7 @@ void sr_SetWindowTitle(tString s)
 #endif
     {
 #ifndef DEDICATED
-#if SDL_VERSION_ATLEAST(2,0,0)
         SDL_SetWindowTitle(sr_screen, s);
-#else
-        SDL_WM_SetCaption(s, s);
-#endif
 #endif
     }
 }

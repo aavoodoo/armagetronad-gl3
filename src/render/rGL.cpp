@@ -32,6 +32,21 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "rGL.h"
 
 #ifdef AA_GL_ERROR_CHECKING
+// Helper to convert GL error codes to strings (replaces gluErrorString)
+static const char* sr_GLErrorString(GLenum error)
+{
+    switch(error)
+    {
+        case GL_NO_ERROR:          return "no error";
+        case GL_INVALID_ENUM:      return "invalid enum";
+        case GL_INVALID_VALUE:     return "invalid value";
+        case GL_INVALID_OPERATION: return "invalid operation";
+        case GL_STACK_OVERFLOW:    return "stack overflow";
+        case GL_STACK_UNDERFLOW:   return "stack underflow";
+        case GL_OUT_OF_MEMORY:     return "out of memory";
+        default:                   return "unknown error";
+    }
+}
 void sr_CheckGLError()
 {
     GLenum error;
@@ -51,7 +66,7 @@ void sr_CheckGLError()
         }
 
         std::stringstream s;
-        s << "GL error " << gluErrorString(error) << "\n";
+        s << "GL error " << sr_GLErrorString(error) << "\n";
         con << s.str();
 
         // catch a breakpoint

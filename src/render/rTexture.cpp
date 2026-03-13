@@ -29,8 +29,13 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 #include "aa_config.h"
 
+// stb_image for image loading (replaces SDL_image)
+#ifndef DEDICATED
+#define STB_IMAGE_IMPLEMENTATION
+#include "stb_image.h"
+#endif
+
 #include "rTexture.h"
-#include "rDisplayList.h"
 #include "tString.h"
 #include "rScreen.h"
 #include "tDirectories.h"
@@ -41,47 +46,57 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 #include <sstream>
 #include <set>
+#include <iostream>
 
 #ifndef DEDICATED
 #include "rRender.h"
 #include "rGL.h"
 
-// Load the right SDL_IMAGE header
+// Helper function to load image using stb_image and create SDL_Surface
+static SDL_Surface* sr_LoadImageSTB(const char* filename)
+{
+    // Check for empty filename
+    if (!filename || !filename[0])
+    {
+        return nullptr;
+    }
 
-#ifdef _MSC_VER
-#include <SDL_image.h>
+    // Load image with stb_image, force RGBA output for consistency
+    int width, height, originalChannels;
+    unsigned char* pixels = stbi_load(filename, &width, &height, &originalChannels, 4);
+
+    if (!pixels)
+    {
+        return nullptr;
+    }
+
+    // stb_image returns R,G,B,A byte order - create surface with RGBA format
+#if SDL_BYTEORDER == SDL_BIG_ENDIAN
+    SDL_PixelFormat srcFormat = SDL_PIXELFORMAT_RGBA8888;
+    SDL_PixelFormat dstFormat = SDL_PIXELFORMAT_BGRA8888;
 #else
-#ifdef __MINGW32__
-#include <SDL_image.h>
-#else
-#ifdef HAVE_SDL_IMG_H
-#include <SDL_image.h>
-#else
-#ifdef HAVE_SDL_SDL_IMAGE_H
-#include <SDL/SDL_image.h>
-#else
-#ifdef HAVE_IMG_H
-#include <IMG.h>
-#else
-#ifdef HAVE_SDL_IMG_H
-#include <SDL/IMG.h>
-#else
-#ifdef HAVE_LIBSDL
-#include <SDL_image.h>
-#else
-#ifdef HAVE_LIBIMG
-#include <IMG.h>
-#else
-// if the following include ( or one of the earlier ones ) fails, you don't have SDL_image properly installed.
-#include <SDL_image.h>
+    SDL_PixelFormat srcFormat = SDL_PIXELFORMAT_ABGR8888;
+    SDL_PixelFormat dstFormat = SDL_PIXELFORMAT_ARGB8888;
 #endif
-#endif
-#endif
-#endif
-#endif
-#endif
-#endif
-#endif
+
+    // Create a temporary surface with the raw pixel data
+    SDL_Surface* tempSurface = SDL_CreateSurfaceFrom(
+        width, height, srcFormat, pixels, width * 4);
+
+    if (!tempSurface)
+    {
+        stbi_image_free(pixels);
+        return nullptr;
+    }
+
+    // Convert to target format
+    SDL_Surface* convertedSurface = SDL_ConvertSurface(tempSurface, dstFormat);
+
+    SDL_DestroySurface(tempSurface);
+    stbi_image_free(pixels);
+
+    return convertedSurface;
+}
 #endif
 
 // MS OpenGL headers don't include this define
@@ -200,7 +215,7 @@ void rSurface::Clear( void )
 #ifndef DEDICATED
     // delete surface
     if ( surface_ )
-        SDL_FreeSurface( surface_ );
+        SDL_DestroySurface( surface_ );
 
 #endif
     surface_ = 0;
@@ -221,23 +236,15 @@ void rSurface::Create( char const * fileName, tPath const *path )
 #ifndef DEDICATED
     sr_LockSDL();
 
-#if !SDL_VERSION_ATLEAST(2,0,0)
-    // this function was already a no-op for backward compatibility in SDL_image 1.2, as stated in corresponding header
-    IMG_InvertAlpha(true);
-#endif
-
-    // find path of image and load it
+    // find path of image and load it using stb_image
     SDL_Surface *surface;
     if(path) {
         tString s = path->GetReadPath( fileName );
-        surface = IMG_Load(s);
+        surface = sr_LoadImageSTB(s.c_str());
     } else {
-        surface = IMG_Load(fileName);
+        surface = sr_LoadImageSTB(fileName);
     }
     Create(surface);
-
-    //if ( surface_ )
-    //    std::cerr << "loaded surface " << fileName << "\n";
 
     sr_UnlockSDL();
 #endif
@@ -265,7 +272,7 @@ void rSurface::Create( SDL_Surface * surface )
     // determine texture format
     if ( surface_ )
     {
-        switch (surface_->format->BytesPerPixel){
+        switch (AA_GetSurfaceBytesPerPixel(surface_)){
         case 1:
             format_ = GL_LUMINANCE;
             break;
@@ -276,7 +283,7 @@ void rSurface::Create( SDL_Surface * surface )
 
         case 3:
 #ifdef GL_BRG
-            if (surface_->format->Rmask == 0x000000ff)
+            if (AA_GetSurfaceRmask(surface_) == 0x000000ff)
                 format_ = GL_RGB;
             else
                 format_ = GL_BGR;
@@ -287,7 +294,7 @@ void rSurface::Create( SDL_Surface * surface )
 
         case 4:
 #ifdef GL_BGRA
-            if (surface_->format->Rmask == 0x000000ff)
+            if (AA_GetSurfaceRmask(surface_) == 0x000000ff)
                 format_ = GL_RGBA;
             else
                 format_ = GL_BGRA;
@@ -299,28 +306,18 @@ void rSurface::Create( SDL_Surface * surface )
         default:
             {
                 // fallback: convert the texture into a known format.
-                SDL_Surface *dummy =
-                    SDL_CreateRGBSurface(SDL_SWSURFACE, 1, 1,
-                                         32,
 #if SDL_BYTEORDER == SDL_BIG_ENDIAN
-                                         0xFF0000, 0x00FF00, 0x0000FF
-#else
-                                         0x0000FF, 0x00FF00, 0xFF0000
-#endif
-                                         ,0xFF000000);
-
-                SDL_Surface *convtex =
-                    SDL_ConvertSurface(surface_, dummy->format, SDL_SWSURFACE);
-
-                SDL_FreeSurface(surface_);
-                surface_ = convtex;
-                SDL_FreeSurface(dummy);
-
-#if SDL_BYTEORDER == SDL_BIG_ENDIAN
+                SDL_PixelFormat targetFormat = SDL_PIXELFORMAT_BGRA8888;
                 format_ = GL_BGRA;
 #else
+                SDL_PixelFormat targetFormat = SDL_PIXELFORMAT_RGBA8888;
                 format_ = GL_RGBA;
 #endif
+
+                SDL_Surface *convtex = SDL_ConvertSurface(surface_, targetFormat);
+
+                SDL_DestroySurface(surface_);
+                surface_ = convtex;
             }
             break;
         }
@@ -353,17 +350,12 @@ void rSurface::CreateQuarter( rSurface const & big )
     int w = (sourceW+1)/2;
     int h = (sourceH+1)/2;
 
-    // create new surface of new sizes
-    surface_ = SDL_CreateRGBSurface(SDL_SWSURFACE, w, h,
-                                    big.surface_->format->BitsPerPixel,
-                                    big.surface_->format->Rmask,
-                                    big.surface_->format->Gmask,
-                                    big.surface_->format->Bmask,
-                                    big.surface_->format->Amask);
+    // create new surface of new sizes with same format
+    surface_ = SDL_CreateSurface(w, h, AA_GetSurfaceFormat(big.surface_));
 
     tASSERT( surface_ );
 
-    int bytesPerPixel = surface_->format->BytesPerPixel;
+    int bytesPerPixel = AA_GetSurfaceBytesPerPixel(surface_);
     int sourcePitch = big.surface_->pitch;
     int pitch = surface_->pitch;
     unsigned char const * source = (unsigned char const *)big.surface_->pixels;
@@ -405,8 +397,8 @@ void rSurface::CopyFrom( rSurface const & other )
     tASSERT( 0 == surface_ );
     if( other.surface_ )
     {
-        // copy surface
-        surface_ = SDL_ConvertSurface(other.surface_, other.surface_->format, SDL_SWSURFACE);
+        // copy surface with same format
+        surface_ = SDL_ConvertSurface(other.surface_, AA_GetSurfaceFormat(other.surface_));
 
         // copy flags
         format_ = other.format_;
@@ -631,10 +623,6 @@ rISurfaceTexture::rISurfaceTexture( int group, bool repx, bool repy, bool storeA
 
 rISurfaceTexture::~rISurfaceTexture( void )
 {
-    if (tint_.IsValid() )
-    {
-        rDisplayList::ClearAll();
-    }
 }
 
 // ******************************************************************************************
@@ -690,7 +678,7 @@ void rISurfaceTexture::Upload( rSurface const & surface )
     SDL_Surface * tex = surface.GetSurface();
     tASSERT( tex );
 
-    bool texalpha=tex->format->Amask;
+    bool texalpha = AA_GetSurfaceAmask(tex) != 0;
 
     ProcessImage(tex);
 
@@ -732,9 +720,10 @@ void rISurfaceTexture::Upload( rSurface const & surface )
             }
         }
 
-        // no power of two, delegate to legacy function without checks
-        gluBuild2DMipmaps(GL_TEXTURE_2D,format,tex->w,tex->h,
-                          texformat,GL_UNSIGNED_BYTE,tex->pixels);
+        // no power of two, use modern mipmap generation
+        glTexImage2D(GL_TEXTURE_2D, 0, format, tex->w, tex->h, 0,
+                     texformat, GL_UNSIGNED_BYTE, tex->pixels);
+        glGenerateMipmap(GL_TEXTURE_2D);
     }
     else
     {
@@ -817,9 +806,6 @@ void rISurfaceTexture::OnSelect( bool enforce )
             // std::cerr << "loading texture " << fileName << ':' << tint << "\n";
 
             if (texmod>0){
-                // don't generate textures inside display lists
-                rDisplayList::Cancel();
-
                 glBindTexture(GL_TEXTURE_2D,tint_);
 
                 if (textureModeLast_<0)
@@ -829,7 +815,7 @@ void rISurfaceTexture::OnSelect( bool enforce )
                 }
 
                 //glEnable(GL_TEXTURE);
-                glEnable(GL_TEXTURE_2D);
+                RenderEnableState(GL_TEXTURE_2D);
 
                 glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,
                                 texmod);
@@ -850,7 +836,7 @@ void rISurfaceTexture::OnSelect( bool enforce )
             }
             else
             {
-                glDisable(GL_TEXTURE_2D);
+                RenderDisableState(GL_TEXTURE_2D);
             }
         }
         else
@@ -858,11 +844,11 @@ void rISurfaceTexture::OnSelect( bool enforce )
             glBindTexture(GL_TEXTURE_2D,tint_);
             if (texmod>0)
             {
-                glEnable(GL_TEXTURE_2D);
+                RenderEnableState(GL_TEXTURE_2D);
             }
             else
             {
-                glDisable(GL_TEXTURE_2D);
+                RenderDisableState(GL_TEXTURE_2D);
             }
         }
         textureModeLast_=texmod;
@@ -883,11 +869,6 @@ void rISurfaceTexture::OnSelect( bool enforce )
 void rISurfaceTexture::OnUnload( void )
 {
 #ifndef DEDICATED
-    if ( tint_.IsValid() )
-    {
-        rDisplayList::ClearAll();
-    }
-
     tint_.Delete();
     textureModeLast_=-100;
     rITexture::OnUnload();

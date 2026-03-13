@@ -1,5 +1,6 @@
 #include "eSoundMixer.h"
 #include "rScreen.h"
+#include "rZoneRenderer.h"
 #include "zShape.h"
 #include "gCycle.h"
 #include "gParser.h"
@@ -495,46 +496,13 @@ void zShapeCircle::Render(const eCamera * cam )
     if ( color_.a_ <= 0 )
         return;
 
-    tCoord rot = GetRotation();
-
-    GLfloat m[4][4]={{rot.x,rot.y,0,0},
-                     {-rot.y,rot.x,0,0},
-                     {0,0,1,0},
-                     {posx_.Evaluate(lasttime_ - referencetime_), posy_.Evaluate(lasttime_ - referencetime_), 0,1}};
-
-    ModelMatrix();
-    glPushMatrix();
-
-    glDisable(GL_LIGHT0);
-    glDisable(GL_LIGHT1);
-    glDisable(GL_LIGHTING);
-    glDisable(GL_CULL_FACE);
-    glBlendFunc( GL_SRC_ALPHA, GL_ONE );
-
-    //glDisable(GL_TEXTURE);
-    glDisable(GL_TEXTURE_2D);
-
-    //	glTranslatef(pos.x,pos.y,0);
-
-    glMultMatrixf(&m[0][0]);
-    //	glScalef(.5,.5,.5);
-
-    if ( useAlpha ) {
-        glDepthMask(GL_FALSE);
-        BeginTriangleFan();
-    } else {
-        glDepthMask(GL_TRUE);
-        BeginLineStrip();
-    }
-
+    // Calculate common values needed for both rendering paths
     const REAL effectiveRadius = scale_.Evaluate(lasttime_ - referencetime_) *
                                  radius.Evaluate(lasttime_ - referencetime_);
     const int sg_segments = GetEffectiveSegments();
-    const int sg_steps = GetEffectiveSegmentSteps(); //<=0 ? 1 : sz_zoneSegSteps;
     const REAL sg_floor_radius_pct = GetEffectiveFloorScalePct();
     const REAL sg_proximity_distance = GetEffectiveProximityDistance();
     const REAL sg_proximity_offset = GetEffectiveProximityOffset();
-    const REAL seglen = 2 * M_PI / sg_segments * GetEffectiveSegmentLength();
 
     REAL height_mult;
     if (cam->Center() && sg_proximity_distance>=.0) {
@@ -549,7 +517,77 @@ void zShapeCircle::Render(const eCamera * cam )
         height_mult = 1.0;
     }
     const REAL bot = GetEffectiveBottom();
-    const REAL top = bot + GetEffectiveHeight()*height_mult;
+    const REAL effectiveHeight = GetEffectiveHeight();
+
+    // Apply client-chosen extra alpha factor
+    REAL effectiveAlpha = color_.a_ * sz_zoneAlpha;
+
+    // Use batched rendering if enabled
+    if (sr_useBatchedZones && effectiveRadius >= 0.0)
+    {
+        tCoord rot = GetRotation();
+        REAL rotationAngle = atan2(rot.y, rot.x);
+        REAL px = posx_.Evaluate(lasttime_ - referencetime_);
+        REAL py = posy_.Evaluate(lasttime_ - referencetime_);
+
+        rZoneRenderMode mode =
+            useAlpha ? rZoneRenderMode::Filled : rZoneRenderMode::Wireframe;
+
+        rSubmitCircularZoneProximity(
+            static_cast<float>(px), static_cast<float>(py),
+            static_cast<float>(effectiveRadius), static_cast<float>(bot),
+            static_cast<float>(effectiveHeight), static_cast<float>(height_mult),
+            static_cast<float>(rotationAngle), color_.r_, color_.g_, color_.b_,
+            static_cast<float>(effectiveAlpha), sg_segments, mode);
+
+        // Submit floor zone if needed
+        if (useAlpha && bot != 0.0 && sg_floor_radius_pct > 0.0)
+        {
+            rSubmitZoneFloor(static_cast<float>(px), static_cast<float>(py),
+                             static_cast<float>(effectiveRadius),
+                             static_cast<float>(sg_floor_radius_pct),
+                             static_cast<float>(rotationAngle), color_.r_, color_.g_,
+                             color_.b_, static_cast<float>(effectiveAlpha), sg_segments);
+        }
+        return;
+    }
+
+    // Legacy immediate mode rendering
+    tCoord rot = GetRotation();
+
+    GLfloat m[4][4]={{rot.x,rot.y,0,0},
+                     {-rot.y,rot.x,0,0},
+                     {0,0,1,0},
+                     {posx_.Evaluate(lasttime_ - referencetime_), posy_.Evaluate(lasttime_ - referencetime_), 0,1}};
+
+    ModelMatrix();
+    PushMatrix();
+
+    RenderDisableState(GL_LIGHT0);
+    RenderDisableState(GL_LIGHT1);
+    RenderDisableState(GL_LIGHTING);
+    RenderDisableState(GL_CULL_FACE);
+    RenderBlendFunc( GL_SRC_ALPHA, GL_ONE );
+
+    //glDisable(GL_TEXTURE);
+    RenderDisableState(GL_TEXTURE_2D);
+
+    //	TranslateMatrix(pos.x,pos.y,0);
+
+    MultMatrix(m);
+    //	ScaleMatrix(.5,.5,.5);
+
+    if ( useAlpha ) {
+        RenderDepthMask(false);
+        BeginTriangleFan();
+    } else {
+        RenderDepthMask(true);
+        BeginLineStrip();
+    }
+
+    const int sg_steps = GetEffectiveSegmentSteps(); //<=0 ? 1 : sz_zoneSegSteps;
+    const REAL seglen = 2 * M_PI / sg_segments * GetEffectiveSegmentLength();
+    const REAL top = bot + effectiveHeight*height_mult;
 
     // apply color, respecting client chosen extra alpha factor
     rColor color = color_;
@@ -570,12 +608,12 @@ void zShapeCircle::Render(const eCamera * cam )
                 REAL cb = effectiveRadius * cos(b);
                 
                 // classic zone
-                glVertex3f(sa, ca, bot);
+                Vertex(sa, ca, bot);
                 if (top!=bot) {
-                    glVertex3f(sa, ca, top);
-                    glVertex3f(sb, cb, top);
+                    Vertex(sa, ca, top);
+                    Vertex(sb, cb, top);
                 }
-                glVertex3f(sb, cb, bot);
+                Vertex(sb, cb, bot);
                 
                 if ( useAlpha )
                 {
@@ -583,16 +621,16 @@ void zShapeCircle::Render(const eCamera * cam )
                         RenderEnd();
                         BeginTriangleFan();
                         color.Apply();
-                        glVertex3f(sa, ca, 0);
-                        glVertex3f(sb, cb, 0);
+                        Vertex(sa, ca, 0);
+                        Vertex(sb, cb, 0);
                     }
                     // floor zone
-                    glVertex3f(sb*sg_floor_radius_pct, cb*sg_floor_radius_pct, 0);
-                    glVertex3f(sa*sg_floor_radius_pct, ca*sg_floor_radius_pct, 0);
+                    Vertex(sb*sg_floor_radius_pct, cb*sg_floor_radius_pct, 0);
+                    Vertex(sa*sg_floor_radius_pct, ca*sg_floor_radius_pct, 0);
                     RenderEnd();
                     BeginTriangleFan();
                 } else {
-                    glVertex3f(sa, ca, bot);
+                    Vertex(sa, ca, bot);
                     RenderEnd();
                     BeginLineStrip();
                 }
@@ -605,10 +643,10 @@ void zShapeCircle::Render(const eCamera * cam )
 
     RenderEnd();
 
-    glBlendFunc( GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA );
-    glDepthMask(GL_TRUE);
+    RenderBlendFunc( GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA );
+    RenderDepthMask(true);
 
-    glPopMatrix();
+    PopMatrix();
 #endif
 
 }
@@ -628,9 +666,9 @@ void zShapeCircle::Render2D(tCoord scale) const {
                      {posx_.Evaluate(lasttime_ - referencetime_), posy_.Evaluate(lasttime_ - referencetime_), 0,1}};
 
     ModelMatrix();
-    glPushMatrix();
+    PushMatrix();
 
-    glMultMatrixf(&m[0][0]);
+    MultMatrix(m);
 
     BeginLineStrip();
 
@@ -649,13 +687,13 @@ void zShapeCircle::Render2D(tCoord scale) const {
             REAL a = i * 2 * 3.14159 / REAL( sg_segments );
             REAL sa = effectiveRadius * sin(a);
             REAL ca = effectiveRadius * cos(a);
-            glVertex2f(sa, ca);
+            Vertex(sa, ca);
             for ( int s = 0; s<sg_steps; ++s )
             {
                 REAL b = a + seglen/sg_steps;
                 REAL sb = effectiveRadius * sin(b);
                 REAL cb = effectiveRadius * cos(b);
-                glVertex2f(sb, cb);
+                Vertex(sb, cb);
                 a = b; // next step
                 sa = sb;
                 ca = cb;
@@ -665,7 +703,7 @@ void zShapeCircle::Render2D(tCoord scale) const {
         }
     }
     RenderEnd();
-    glPopMatrix();
+    PopMatrix();
 #endif
 }
 
@@ -836,35 +874,35 @@ void zShapePolygon::Render(const eCamera * cam )
 
 
     ModelMatrix();
-    glPushMatrix();
+    PushMatrix();
 
-    glDisable(GL_LIGHT0);
-    glDisable(GL_LIGHT1);
-    glDisable(GL_LIGHTING);
-    glDisable(GL_CULL_FACE);
-    glBlendFunc( GL_SRC_ALPHA, GL_ONE );
+    RenderDisableState(GL_LIGHT0);
+    RenderDisableState(GL_LIGHT1);
+    RenderDisableState(GL_LIGHTING);
+    RenderDisableState(GL_CULL_FACE);
+    RenderBlendFunc( GL_SRC_ALPHA, GL_ONE );
 
     //glDisable(GL_TEXTURE);
-    glDisable(GL_TEXTURE_2D);
+    RenderDisableState(GL_TEXTURE_2D);
 
-    //    glMultMatrixf(&m[0][0]);
+    //    MultMatrix(m);
 
     REAL currentScale = 0.0;
-    glTranslatef(posx_.Evaluate(lasttime_ - referencetime_), posy_.Evaluate(lasttime_ - referencetime_), 0);
+    TranslateMatrix(posx_.Evaluate(lasttime_ - referencetime_), posy_.Evaluate(lasttime_ - referencetime_), 0);
     currentScale = scale_.Evaluate(lasttime_ - referencetime_);
 
     if(currentScale > 0.0)
     {
-        glScalef(currentScale, currentScale, 1.0);
+        ScaleMatrix(currentScale, currentScale, 1.0);
 
-        glRotatef(rotation2.evaluate(lasttime_)*180/M_PI, 0.0, 0.0, 1.0);
+        RotateMatrix(rotation2.evaluate(lasttime_)*180/M_PI, 0.0, 0.0, 1.0);
 
         if ( useAlpha ) {
-            glDepthMask(GL_FALSE);
+            RenderDepthMask(false);
             BeginQuads();
         } else {
             RenderEnd();
-            glDepthMask(GL_TRUE);
+            RenderDepthMask(true);
             BeginLineStrip();
         }
 
@@ -888,14 +926,14 @@ void zShapePolygon::Render(const eCamera * cam )
             REAL xpp = (*prevIter).first.Evaluate( lasttime_ - referencetime_ ) ;
             REAL ypp = (*prevIter).second.Evaluate( lasttime_ - referencetime_ ) ;
 
-            glVertex3f(xp, yp, bot);
-            glVertex3f(xp, yp, top);
-            glVertex3f(xpp, ypp, top);
-            glVertex3f(xpp, ypp, bot);
+            Vertex(xp, yp, bot);
+            Vertex(xp, yp, top);
+            Vertex(xpp, ypp, top);
+            Vertex(xpp, ypp, bot);
 
             if ( !useAlpha )
             {
-                glVertex3f(xp, yp, bot);
+                Vertex(xp, yp, bot);
                 RenderEnd();
                 BeginLineStrip();
             }
@@ -903,10 +941,10 @@ void zShapePolygon::Render(const eCamera * cam )
 
         RenderEnd();
 
-        glBlendFunc( GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA );
-        glDepthMask(GL_TRUE);
+        RenderBlendFunc( GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA );
+        RenderDepthMask(true);
     }
-    glPopMatrix();
+    PopMatrix();
 #endif
 }
 void zShapePolygon::Render2D(tCoord scale) const {
@@ -915,18 +953,18 @@ void zShapePolygon::Render2D(tCoord scale) const {
         return;
 
     ModelMatrix();
-    glPushMatrix();
+    PushMatrix();
 
     REAL currentScale = 0.0;
-    glTranslatef(posx_.Evaluate(lasttime_ - referencetime_), posy_.Evaluate(lasttime_ - referencetime_), 0);
+    TranslateMatrix(posx_.Evaluate(lasttime_ - referencetime_), posy_.Evaluate(lasttime_ - referencetime_), 0);
 
     currentScale = scale_.Evaluate(lasttime_ - referencetime_);
 
     if(currentScale > 0.0)
     {
-        glScalef(currentScale, currentScale, 1.0);
+        ScaleMatrix(currentScale, currentScale, 1.0);
 
-        glRotatef(rotation2.evaluate(lasttime_)*180/M_PI, 0.0, 0.0, 1.0);
+        RotateMatrix(rotation2.evaluate(lasttime_)*180/M_PI, 0.0, 0.0, 1.0);
 
         BeginLines();
 
@@ -944,13 +982,13 @@ void zShapePolygon::Render2D(tCoord scale) const {
             REAL xpp = (*prevIter).first.Evaluate( lasttime_ - referencetime_ ) ;
             REAL ypp = (*prevIter).second.Evaluate( lasttime_ - referencetime_ ) ;
 
-            glVertex2f(xp, yp);
-            glVertex2f(xpp, ypp);
+            Vertex(xp, yp);
+            Vertex(xpp, ypp);
         }
 
         RenderEnd();
     }
-    glPopMatrix();
+    PopMatrix();
 #endif
 }
 

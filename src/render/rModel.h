@@ -33,7 +33,9 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "tLinkedList.h"
 #include <math.h>
 #include "rGL.h"
-#include "rDisplayList.h"
+#include <memory>
+
+class rModelMesh;
 
 class Vec3{
 public:
@@ -59,7 +61,8 @@ public:
 
 class rModel
 {
-    rDisplayList displayList_;
+    std::unique_ptr<rModelMesh> mesh_;  //!< VBO-based mesh
+    bool meshBuilt_;                     //!< Whether mesh has been built
 
     tArray<Vec3> vertices;
     tArray<Vec3> texVert;
@@ -71,13 +74,20 @@ class rModel
     explicit rModel(const char *fileName);
     rModel(rModel const &);
     ~rModel();
+
+    //! Build VBO mesh from loaded data
+    void BuildMesh();
+
+    //! Render using VBO mesh
+    void RenderVBO();
+
 public:
     //! returns a model from the cache
     static rModel * GetModel(const char * filename);
 
     //! clears the model cache
     static void ClearCache();
-    
+
     void Render();
 };
 

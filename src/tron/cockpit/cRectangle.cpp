@@ -59,8 +59,8 @@ void Rectangle::Render() {
     m_foreground.SetGradientEdges(edge1, edge2);
     m_background.SetGradientEdges(edge1, edge2);
 
-    glEnable(GL_ALPHA_TEST);
-    glAlphaFunc(GL_GREATER,0);
+    RenderEnableState(GL_ALPHA_TEST);
+    RenderAlphaFunc(GL_GREATER,0);
 
     m_foreground.SetValue(where);
     m_background.SetValue(where);

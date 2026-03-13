@@ -57,7 +57,6 @@ AC_SUBST(version)
 
 AC_ARG_VAR(SDL_CONFIG,[Configuration script of SDL to use, defaults to sdl-config])
 AC_ARG_VAR(SDL2_CONFIG,[Configuration script of SDL to use, defaults to sdl2-config])
-AC_ARG_VAR(FREETYPE_CONFIG,[Configuration script of freetype to use, defaults to freetype-config])
 
 source_date_epoch=SOURCE_DATE_EPOCH
 test ${source_date_epoch} = SOURCE_DATE_EPOCH && source_date_epoch=${SOURCE_DATE_EPOCH:-`date +%s`}
@@ -96,9 +95,6 @@ default_enable_uninstall=yes
 enable_automakedefaults_actual_default=no
 have_lzma=false
 
-FTGL_CFLAGS=
-FTGL_LIBS=
-
 AC_ARG_WITH(maxclients, AC_HELP_STRING([--with-maxclients],[sets the hardcoded limit for the number of connected clients (default: 16 for clients and 32 for dedicated servers)]),
 [ 
     AC_DEFINE_UNQUOTED(MAXCLIENTS,${withval},maximal number of clients)
@@ -117,27 +113,38 @@ AC_ARG_ENABLE(dedicated,
        *) AC_MSG_ERROR(bad value ${enableval} for --enable-dedicated) ;;
      esac],[build_dedicated=false])
 
+AC_ARG_ENABLE(sdl3,
+     AC_HELP_STRING([--enable-sdl3],
+		[enables SDL3 support (default=enabled)]),
+     [case "${enableval}" in
+       yes) use_sdl3=true
+	   	;;
+       no)  use_sdl3=false
+	    ;;
+       *) AC_MSG_ERROR(bad value ${enableval} for --enable-sdl3) ;;
+     esac],[use_sdl3=true])
+
 AC_ARG_ENABLE(sdl2,
      AC_HELP_STRING([--enable-sdl2],
-		[enables sdl2 support (default=enabled)]),
+		[enables SDL2 support (default=disabled, SDL3 is now required)]),
      [case "${enableval}" in
        yes) use_sdl2=true
 	   	;;
        no)  use_sdl2=false
 	    ;;
        *) AC_MSG_ERROR(bad value ${enableval} for --enable-sdl2) ;;
-     esac],[use_sdl2=true])
+     esac],[use_sdl2=false])
 
 AC_ARG_ENABLE(sdl1,
      AC_HELP_STRING([--enable-sdl1],
-		[enables sdl1.X support (default=enabled)]),
+		[enables sdl1.X support (default=disabled, SDL3 is now required)]),
      [case "${enableval}" in
        yes) use_sdl1=true
 	   	;;
        no)  use_sdl1=false
 	    ;;
        *) AC_MSG_ERROR(bad value ${enableval} for --enable-sdl1) ;;
-     esac],[use_sdl1=true])
+     esac],[use_sdl1=false])
 
 
 dnl AC_ARG_ENABLE(glout,
@@ -281,8 +288,6 @@ if test -n "$ARMAGETRONAD_OS_X_TOOLKIT"; then
 	if test "x$build_regular" = "xtrue"; then
 		LDFLAGS="-F${ARMAGETRONAD_OS_X_TOOLKIT}/Frameworks -rpath ${ARMAGETRONAD_OS_X_TOOLKIT}/Frameworks $LDFLAGS"
 		CPPFLAGS="-I${ARMAGETRONAD_OS_X_TOOLKIT}/${os_x_arch}/include/AllFrameworks $CPPFLAGS"
-		FTGL_CFLAGS="-I${ARMAGETRONAD_OS_X_TOOLKIT}/${os_x_arch}/include/freetype2"
-		FTGL_LIBS="-lftgl -lfreetype -lbz2"
 	fi
 	
 	CXXFLAGS="-arch ${os_x_arch} $CXXFLAGS"
@@ -561,7 +566,7 @@ if test $CODELEVEL -ge 1; then
     AX_CXXFLAGS_GCC_OPTION(-Wno-strict-overflow)
 
     if test $DEBUGLEVEL -lt 1; then
-        dnl false positive warnings for this on boost
+        dnl suppress false positive warnings in optimized builds
         AX_CXXFLAGS_GCC_OPTION(-Wno-error=maybe-uninitialized)
     fi
     
@@ -672,9 +677,6 @@ AC_CHECK_PROG(HAVE_BASH, bash, yes, no)
 if test ${HAVE_BASH} = no; then
    AC_MSG_ERROR([GNU Bourne-Again SHell (bash) is currently required for compilation.])
 fi
-
-dnl Boost
-AX_BOOST_BASE([1.33.1])
 
 dnl Ruby
 
@@ -923,20 +925,15 @@ dnl         Threading
 dnl *************************************************
 AC_LANG([C++])
 
-AX_BOOST_SYSTEM()
-AX_BOOST_THREAD()
-
-dnl if boost-thread is unavailable, make do with pthread
-if test "x$BOOST_THREAD_LIB" = x; then
+dnl Use pthread for threading (C++11 std::thread wraps pthread on POSIX systems)
 ACX_PTHREAD([
 LIBS="${PTHREAD_LIBS} ${LIBS}"
 CXXFLAGS="${CXXFLAGS} ${PTHREAD_CFLAGS}"
 CC="${PTHREAD_CC}"
 AC_DEFINE(HAVE_PTHREAD,1,[Define if you have POSIX threads libraries and header files.])
 ],
-AC_MSG_ERROR([You need boost::thread or pthread to compile ${progtitle}.])
+AC_MSG_ERROR([POSIX threads (pthread) are required to compile ${progtitle}.])
 )
-fi
 
 dnl *************************************************
 dnl         Misc
@@ -1042,7 +1039,36 @@ dnl *************************************************
 
 #use_sdl1=true
 
-if test x$use_sdl2 = xtrue ; then
+dnl SDL3 is now required
+if test "x$use_sdl3" = "xtrue"; then
+    AC_MSG_CHECKING(whether SDL3 is installed)
+    if pkg-config sdl3 --exists 2>/dev/null; then
+        SDLLIBS="`pkg-config sdl3 --libs`"
+        SDL3_CFLAGS="`pkg-config sdl3 --cflags`"
+        AC_MSG_RESULT(yes)
+
+        CPPFLAGS="$CPPFLAGS $SDL3_CFLAGS"
+        LIBS="${SDLLIBS} $LIBS"
+
+        AC_CHECK_FUNC(SDL_Init,
+            [
+                AC_DEFINE(HAVE_LIBSDL,,[Define if you have the library SDL])
+                AC_DEFINE(HAVE_SDL3, 1, [Define if using SDL3])
+                use_sdl3=true
+                use_sdl2=false
+                use_sdl1=false
+            ],
+            [
+                AC_MSG_ERROR([SDL3 library found but not working. SDL3 is required to compile ${progtitle}.])
+            ]
+        ,)
+    else
+        AC_MSG_RESULT(no)
+        AC_MSG_ERROR([SDL3 library not found. SDL3 is required to compile ${progtitle}. Install SDL3 and ensure pkg-config can find it.])
+    fi
+fi
+
+if test x$use_sdl3 != xtrue && test x$use_sdl2 = xtrue ; then
     AC_MSG_CHECKING(whether SDL2 is installed)
     if SDLLIBS=`${SDL2_CONFIG} --libs`; then
     	AC_MSG_RESULT(yes)
@@ -1060,7 +1086,7 @@ if test x$use_sdl2 = xtrue ; then
     ,)
 fi
 
-if test x$use_sdl2 = xtrue ; then
+if test x$use_sdl3 = xtrue || test x$use_sdl2 = xtrue ; then
    use_sdl1=false
 fi
 
@@ -1085,28 +1111,34 @@ dnl *************************************************
 dnl         Sound
 dnl *************************************************
 
-if test x$enable_sound = xyes && test x$use_sdl2 = xtrue ; then
-	dnl first do the regular sdl define
- 	AC_DEFINE(HAVE_SDL_FOR_SOUND, 1,  [Define if you have SDL_sound, which is part of the core SDL])
+dnl SDL_mixer replaced with miniaudio
+dnl if test x$enable_sound = xyes && test x$use_sdl2 = xtrue ; then
+dnl 	dnl first do the regular sdl define
+dnl  	AC_DEFINE(HAVE_SDL_FOR_SOUND, 1,  [Define if you have SDL_sound, which is part of the core SDL])
+dnl
+dnl 	dnl now check for sdl_mixer
+dnl  	AC_CHECK_LIB(SDL2_mixer, Mix_OpenAudio,
+dnl 		[AC_DEFINE(HAVE_LIBSDL_MIXER, 1, [Define if you have the SDL2_mixer library (-lSDL2_mixer).])
+dnl 			LIBS="-lSDL2_mixer $LIBS"],
+dnl  		[AC_MSG_ERROR([SDL2_mixer library not found. It is required for now. Sorry.])],
+dnl 		[])
+dnl fi
+dnl
+dnl if test x$enable_sound = xyes && test x$use_sdl1 = xtrue ; then
+dnl 	dnl first do the regular sdl define
+dnl  	AC_DEFINE(HAVE_SDL_FOR_SOUND, 1,  [Define if you have SDL_sound, which is part of the core SDL])
+dnl
+dnl 	dnl now check for sdl_mixer
+dnl  	AC_CHECK_LIB(SDL_mixer, Mix_OpenAudio,
+dnl 		[AC_DEFINE(HAVE_LIBSDL_MIXER, 1, [Define if you have the SDL_mixer library (-lSDL_mixer).])
+dnl 			LIBS="-lSDL_mixer $LIBS"],
+dnl  		[AC_MSG_ERROR([SDL_mixer library not found. It is required for now. Sorry.])],
+dnl 		[])
+dnl fi
 
-	dnl now check for sdl_mixer
- 	AC_CHECK_LIB(SDL2_mixer, Mix_OpenAudio,
-		[AC_DEFINE(HAVE_LIBSDL_MIXER, 1, [Define if you have the SDL2_mixer library (-lSDL2_mixer).])
-			LIBS="-lSDL2_mixer $LIBS"],
- 		[AC_MSG_ERROR([SDL2_mixer library not found. It is required for now. Sorry.])],
-		[])
-fi
-
-if test x$enable_sound = xyes && test x$use_sdl1 = xtrue ; then
-	dnl first do the regular sdl define
- 	AC_DEFINE(HAVE_SDL_FOR_SOUND, 1,  [Define if you have SDL_sound, which is part of the core SDL])
-
-	dnl now check for sdl_mixer
- 	AC_CHECK_LIB(SDL_mixer, Mix_OpenAudio,
-		[AC_DEFINE(HAVE_LIBSDL_MIXER, 1, [Define if you have the SDL_mixer library (-lSDL_mixer).])
-			LIBS="-lSDL_mixer $LIBS"],
- 		[AC_MSG_ERROR([SDL_mixer library not found. It is required for now. Sorry.])],
-		[])
+dnl Use miniaudio for audio instead of SDL_mixer
+if test x$enable_sound = xyes ; then
+	AC_DEFINE(HAVE_MINIAUDIO, 1, [Define if using miniaudio for audio.])
 fi
 
 dnl *************************************************
@@ -1191,104 +1223,17 @@ if test ${have_glew} = true; then
 fi
 
 dnl *************************************************
-dnl         libpng
+dnl         libpng (replaced by stb_image_write)
 dnl *************************************************
 
-PKG_CHECK_MODULES(LIBPNG, [libpng])
-CXXFLAGS="${CXXFLAGS} ${LIBPNG_CFLAGS}"
-LIBS="${LIBS} ${LIBPNG_LIBS}"
+dnl PKG_CHECK_MODULES(LIBPNG, [libpng])
+dnl CXXFLAGS="${CXXFLAGS} ${LIBPNG_CFLAGS}"
+dnl LIBS="${LIBS} ${LIBPNG_LIBS}"
 
-AC_CHECK_FUNC(png_sig_cmp,
-,
-AC_MSG_ERROR([You need libpng to compile ${progtitle}.]))
+dnl AC_CHECK_FUNC(png_sig_cmp,
+dnl ,
+dnl AC_MSG_ERROR([You need libpng to compile ${progtitle}.]))
 
-
-dnl *************************************************
-dnl         FTGL
-dnl *************************************************
-
-AC_LANG([C++])
-
-test -z "$FREETYPE_CONFIG" && FREETYPE_CONFIG=freetype-config
-
-if test -z "$ARMAGETRONAD_OS_X_TOOLKIT"; then
-	FTGL_CFLAGS="`pkg-config ftgl --cflags`"
-	FTGL_LIBS="`pkg-config ftgl --libs`"
-fi
-
-FTGL_ERROR="You need the library ftgl in at least version 2.1.3~rc5 to compile Armagetron. Read the file documentation/installation.txt."
-
-AC_CHECK_LIB(ftgl,ftglRenderGlyph,
-CPPFLAGS="$CPPFLAGS $FTGL_CFLAGS"
-LIBS="$LIBS $FTGL_LIBS"
-,
-AC_MSG_ERROR([$FTGL_ERROR]),
-$FTGL_LIBS
-)
-
-USE_FTGL=yes
-
-if test -z "$ARMAGETRONAD_OS_X_TOOLKIT"; then
-
-	# `pkg-config ftgl --cflags` doesn't reliably give the include path to FTGL itself, we are on our own finding the includes in some cases.
-	# look for FTGL headers in default system header locations and the prefixes of the libraries that do have a -config script
-	FTGL_HEADERS="/usr/include/FTGL /usr/local/include/FTGL `$FREETYPE_CONFIG --prefix`/include/FTGL `$SDL_CONFIG --prefix`/include/FTGL ${prefix}/include/FTGL "
-
-	AC_ARG_WITH(ftgl,
-	    AC_HELP_STRING([--with-ftgl],
-	        [use FTGL for rendering (default=enabled, which is currently required), the argument is the location of the FTGL headers]),
-	    if test "${withval}" = yes -o "${withval}" = no; then
-	        USE_FTGL="${withval}"
-	    else
-	        FTGL_HEADERS=${withval}
-	    fi
-	)
-
-	# candidates are collected, walk through them
-	if test -z "`echo $FTGL_CFLAGS | grep FTGL`"; then
-	    found=false
-	    AC_MSG_CHECKING(for location of FTGL includes)
-	    for candidate in ${FTGL_HEADERS}; do
-	        if test -r ${candidate}/FTGL.h || test -r ${candidate}/ftgl.h; then
-	            AC_MSG_RESULT(${candidate})
-	                CPPFLAGS="$CPPFLAGS -I${candidate}"
-	                found=true
-	                break
-	            fi
-	    done
-
-	    if test ${found} = false; then
-	        AC_MSG_RESULT([not found])
-	        AC_MSG_ERROR([FTGL headers not found on your system. Please pass the correct location via --with-ftgl=<path to FTGL include directory>.])
-	    fi
-	fi
-fi
-
-dnl *************************************************
-dnl         freetype
-dnl *************************************************
-
-dnl FTGL has this one in its dependencies and libraries it passes via pkg-config, but
-dnl they're in the wrong order for static linking. That's why we add freetype once again.
-
-AC_CHECK_LIB(freetype,FT_Init_FreeType,
-CPPFLAGS="$CPPFLAGS `$FREETYPE_CONFIG --cflags`"
-LIBS="$LIBS `$FREETYPE_CONFIG --libs`"
-,
-AC_MSG_ERROR([You need the library freetype to compile Armagetron. Read the file documentation/installation.txt.])
-)
-
-dnl FTGL again. Check for the headers. First, try the individual header.
-dnl Use modified pedantic CXXFLAGS for that. If the headers are deprecated,
-dnl the test will fail.
-CXXFLAGS_SAVE="$CXXFLAGS"
-CXXFLAGS="$CXXFLAGS -Werror -pedantic"
-AC_MSG_CHECKING([whether FTGLPixmapFont.h is deprecated])
-AC_TRY_COMPILE([#include <FTGLPixmapFont.h>],return 0,[AC_MSG_RESULT([no, not checking <ftgl.h>.])],
-[AC_MSG_RESULT([yes])
-AC_CHECK_HEADERS([FTGL/ftgl.h ftgl.h], [break])]
-)
-CXXFLAGS="$CXXFLAGS_SAVE"
 
 dnl *************************************************
 dnl         Other Stuff
@@ -1308,47 +1253,17 @@ dnl	libjpeg not found. Expect small graphical errors ( missing moviepack title s
 dnl	)
 dnl )
 
-if test x$use_sdl2 = xtrue; then
-    AC_CHECK_LIB(SDL2_image, IMG_Load,,
-    AC_MSG_ERROR([You need the library SDL2_image to compile ${progtitle}.]
-    ))
-
-    dnl look for the right header for SDL2_image
-    AC_CHECK_HEADERS(SDL_image.h,,
-    [
-    AC_MSG_WARN([SDL_image header not found where it should be ( the SDL include directory ).
-    Trying fallback.])
-    AC_CHECK_HEADERS(SDL2/SDL_image.h,,
-    [AC_MSG_WARN([
-    SDL2_image header not found. The library is there, so something must be unusual
-    in your setup: SDL_image.h does not reside in the same folder as the rest of the SDL
-    inlcudes and not in any SDL subdirectory in the inclue path. If you know the
-    correct path to it, edit src/render/rTexture.cpp and enter it there.])]
-    )
-    ]
-    )
-fi
-
-if test x$use_sdl1 = xtrue; then
-    AC_CHECK_LIB(SDL_image, IMG_Load,,
-    AC_MSG_ERROR([You need the library SDL_image to compile ${progtitle}.]
-    ))
-
-    dnl look for the right header for SDL_image
-    AC_CHECK_HEADERS(SDL_image.h,,
-    [
-    AC_MSG_WARN([SDL_image header not found where it should be ( the SDL include directory ).
-    Trying fallback.])
-    AC_CHECK_HEADERS(SDL/SDL_image.h,,
-    [AC_MSG_WARN([
-    SDL_image header not found. The library is there, so something must be unusual
-    in your setup: SDL_image.h does not reside in the same folder as the rest of the SDL
-    inlcudes and not in any SDL subdirectory in the inclue path. If you know the
-    correct path to it, edit src/render/rTexture.cpp and enter it there.])]
-    )
-    ]
-    )
-fi
+dnl SDL_image is no longer required - image loading uses stb_image instead
+dnl if test x$use_sdl2 = xtrue; then
+dnl     AC_CHECK_LIB(SDL2_image, IMG_Load,,
+dnl     AC_MSG_ERROR([You need the library SDL2_image to compile ${progtitle}.]
+dnl     ))
+dnl fi
+dnl if test x$use_sdl1 = xtrue; then
+dnl     AC_CHECK_LIB(SDL_image, IMG_Load,,
+dnl     AC_MSG_ERROR([You need the library SDL_image to compile ${progtitle}.]
+dnl     ))
+dnl fi
 
 
 ifelse(,,,
@@ -1393,9 +1308,10 @@ AX_CXX_HAVE_ALIGN()
 # if the compiler is GCC -Os produces faulty code (exceptions cause crashes), at least on AMD64. Replace it with -O2.
 test -z "`$CXX --version | grep '(GCC)'`" || CXXFLAGS="`echo $CXXFLAGS | sed -e 's,-Os,-O2,g' `" CFLAGS="`echo $CFLAGS | sed -e 's,-Os,-O2,g' `"
 
-if test "$enable_sound" = "yes"; then
-AC_DEFINE(HAVE_LIBSDL_MIXER, 1, [Use SDL2_mixer])
-fi
+dnl SDL_mixer replaced with miniaudio
+dnl if test "$enable_sound" = "yes"; then
+dnl AC_DEFINE(HAVE_LIBSDL_MIXER, 1, [Use SDL2_mixer])
+dnl fi
 
 # define
 AC_DEFINE_UNQUOTED(TOP_SOURCE_DIR,"${srcdir}", [Define the top source directory])
@@ -1542,10 +1458,6 @@ AC_SUBST(progid)
 
 # all include directories added via -I so far should be system level inlcudes, divide them from those added by individual makefiles
 # CPPFLAGS="-I- $CPPFLAGS"
-
-# slap on boost defines
-CPPFLAGS="$CPPFLAGS $BOOST_CPPFLAGS"
-LIBS="$LIBS $BOOST_LDFLAGS $BOOST_SYSTEM_LIB $BOOST_THREAD_LIB"
 
 export CFLAGS
 export CPPFLAGS

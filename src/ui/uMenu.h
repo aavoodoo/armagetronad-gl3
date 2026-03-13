@@ -36,9 +36,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "tLocale.h"
 
 #include "rSDL.h"
-#ifndef DEDICATED
-#include <SDL_events.h>
-#endif
+// SDL_events is included via rSDL.h -> SDL.h
 
 #include <deque>
 #include <vector>

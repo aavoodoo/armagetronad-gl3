@@ -59,6 +59,15 @@ public:
 
     virtual void End(bool force=true)   = 0;
 
+    //! Prepare for external VBO drawing (call before custom VBO renders)
+    virtual void PrepareForVBODraw() {}
+
+    //! Set texture enabled state for VBO rendering
+    virtual void SetTextureEnabled(bool enabled) {}
+
+    //! Set lighting enabled state for VBO rendering
+    virtual void SetLightingEnabled(bool enabled) {}
+
     virtual void BeginLines()      = 0;
     virtual void BeginTriangles()  = 0;
     virtual void BeginQuads()      = 0;
@@ -69,6 +78,7 @@ public:
 
     virtual void BeginTriangleFan()    = 0;
     virtual void BeginLineLoop()      = 0;
+    virtual void BeginPolygon()       = 0;
 
     virtual void Line(REAL x1, REAL y1, REAL z1,
                       REAL x2, REAL y2, REAL z2);
@@ -81,13 +91,100 @@ public:
     virtual void PushMatrix()     = 0;
     virtual void PopMatrix()      = 0;
     virtual void MultMatrix(REAL mdata[4][4]) = 0;
+    virtual void MultMatrixFlat(const REAL* mdata) = 0;
+    virtual void LoadMatrixFlat(const REAL* mdata) = 0;
 
     virtual void IdentityMatrix()                       = 0;
     virtual void ScaleMatrix(REAL f)                    = 0;
     virtual void ScaleMatrix(REAL f1, REAL f2, REAL f3) = 0;
 
     virtual void TranslateMatrix(REAL x1, REAL x2, REAL x3) = 0;
+    virtual void RotateMatrix(REAL angle, REAL x, REAL y, REAL z) = 0;
 
+    // Projection setup (S6.2)
+    virtual void Ortho(REAL left, REAL right, REAL bottom, REAL top, REAL zNear, REAL zFar) = 0;
+    virtual void Frustum(REAL left, REAL right, REAL bottom, REAL top, REAL zNear, REAL zFar) = 0;
+    virtual void Perspective(REAL fovy, REAL aspect, REAL zNear, REAL zFar) = 0;
+    virtual void LookAt(REAL eyeX, REAL eyeY, REAL eyeZ,
+                        REAL centerX, REAL centerY, REAL centerZ,
+                        REAL upX, REAL upY, REAL upZ) = 0;
+
+    // State management (S6.1)
+    virtual void EnableState(int capability) = 0;
+    virtual void DisableState(int capability) = 0;
+    virtual void BlendFunc(int sfactor, int dfactor) = 0;
+    virtual void DepthFunc(int func) = 0;
+    virtual void DepthMask(bool write) = 0;
+    virtual void CullFace(int face) = 0;
+    virtual void FrontFace(int mode) = 0;
+    virtual void LineWidth(REAL width) = 0;
+    virtual void PointSize(REAL size) = 0;
+    virtual void PolygonMode(int face, int mode) = 0;
+    virtual void PolygonOffset(REAL factor, REAL units) = 0;
+    virtual void ColorMask(bool r, bool g, bool b, bool a) = 0;
+
+    // Viewport/Scissor (S6.3)
+    virtual void Viewport(int x, int y, int width, int height) = 0;
+    virtual void GetViewport(int viewport[4]) = 0;
+    virtual void Scissor(int x, int y, int width, int height) = 0;
+
+    // Clear operations (S6.4)
+    virtual void Clear(bool color, bool depth, bool stencil = false) = 0;
+    virtual void ClearColor(REAL r, REAL g, REAL b, REAL a) = 0;
+    virtual void ClearDepth(REAL depth) = 0;
+
+    // Shader support stubs (S6.5) - default implementations for fixed-function
+    virtual bool SupportsShaders() const { return false; }
+    virtual int CreateShader(const char* /*vertSrc*/, const char* /*fragSrc*/) { return -1; }
+    virtual void DeleteShader(int /*shaderId*/) {}
+    virtual void UseShader(int /*shaderId*/) {}
+    virtual void SetUniformInt(int /*shaderId*/, const char* /*name*/, int /*value*/) {}
+    virtual void SetUniformFloat(int /*shaderId*/, const char* /*name*/, REAL /*value*/) {}
+    virtual void SetUniformVec3(int /*shaderId*/, const char* /*name*/, REAL /*x*/, REAL /*y*/, REAL /*z*/) {}
+    virtual void SetUniformVec4(int /*shaderId*/, const char* /*name*/, REAL /*x*/, REAL /*y*/, REAL /*z*/, REAL /*w*/) {}
+    virtual void SetUniformMatrix4(int /*shaderId*/, const char* /*name*/, const REAL* /*matrix*/) {}
+
+    // Fixed-function lighting (S7A.0) - stubs with default no-op for dedicated/ES
+    virtual void Light(int /*light*/, int /*pname*/, const REAL* /*params*/) {}
+    virtual void Material(int /*face*/, int /*pname*/, const REAL* /*params*/) {}
+    virtual void ShadeModel(int /*mode*/) {}
+    virtual void Normal(REAL /*x*/, REAL /*y*/, REAL /*z*/) {}
+
+    // Attribute stack (S7A.0) - stubs for legacy code
+    virtual void PushAttrib(int /*mask*/) {}
+    virtual void PopAttrib() {}
+
+    // Vertex arrays (S7A.0)
+    virtual void EnableClientState(int /*array*/) {}
+    virtual void DisableClientState(int /*array*/) {}
+    virtual void VertexPointer(int /*size*/, int /*type*/, int /*stride*/, const void* /*ptr*/) {}
+    virtual void ColorPointer(int /*size*/, int /*type*/, int /*stride*/, const void* /*ptr*/) {}
+    virtual void TexCoordPointer(int /*size*/, int /*type*/, int /*stride*/, const void* /*ptr*/) {}
+    virtual void NormalPointer(int /*type*/, int /*stride*/, const void* /*ptr*/) {}
+    virtual void DrawArrays(int /*mode*/, int /*first*/, int /*count*/) {}
+    virtual void DrawElements(int /*mode*/, int /*count*/, int /*type*/, const void* /*indices*/) {}
+    virtual void InterleavedArrays(int /*format*/, int /*stride*/, const void* /*pointer*/) {}
+
+    // State queries (S7A.1)
+    virtual void GetFloatv(int /*pname*/, float* /*params*/) {}
+    virtual void GetModelviewMatrix(float* /*matrix*/) {}
+    virtual void GetProjectionMatrix(float* /*matrix*/) {}
+    virtual void GetIntegerv(int /*pname*/, int* /*params*/) {}
+    virtual bool IsEnabled(int /*capability*/) { return false; }
+
+    // Clip planes (S7B.4)
+    virtual void ClipPlane(int /*plane*/, const double* /*equation*/) {}
+
+    // Hints (S7B.4)
+    virtual void Hint(int /*target*/, int /*mode*/) {}
+
+    // Alpha test (S7B.4)
+    virtual void AlphaFunc(int /*func*/, REAL /*ref*/) {}
+
+    // Texture operations (S9.0) - abstract texture state management
+    virtual void TexParameter(int /*target*/, int /*pname*/, int /*param*/) {}
+    virtual void BindTexture(int /*target*/, unsigned int /*texture*/) {}
+    virtual void ActiveTexture(int /*texture*/) {}
 
     typedef enum {BACKFACE_CULL=0, ALPHA_BLEND, ALPHA_TEST, DEPTH_TEST,
                   SMOOTH_SHADE, Z_OFFSET,
@@ -154,6 +251,21 @@ inline void RenderEnd(bool force=true){
     renderer->End(force);
 }
 
+//! Call before rendering from custom VBOs to set up shader/uniforms
+inline void sr_PrepareForVBODraw(){
+    if (renderer) renderer->PrepareForVBODraw();
+}
+
+//! Set texture enabled state for VBO rendering
+inline void sr_SetTextureEnabled(bool enabled){
+    if (renderer) renderer->SetTextureEnabled(enabled);
+}
+
+//! Set lighting enabled state for VBO rendering
+inline void sr_SetLightingEnabled(bool enabled){
+    if (renderer) renderer->SetLightingEnabled(enabled);
+}
+
 inline void BeginLines(){
     renderer->BeginLines();
 }
@@ -184,6 +296,10 @@ inline void BeginQuadStrip(){
 
 inline void BeginTriangleFan(){
     renderer->BeginTriangleFan();
+}
+
+inline void BeginPolygon(){
+    renderer->BeginPolygon();
 }
 
 
@@ -220,6 +336,14 @@ inline void MultMatrix(REAL mdata[4][4]){
     renderer->MultMatrix(mdata);
 }
 
+inline void MultMatrix(const REAL* mdata){
+    renderer->MultMatrixFlat(mdata);
+}
+
+inline void LoadMatrix(const REAL* mdata){
+    renderer->LoadMatrixFlat(mdata);
+}
+
 
 inline void IdentityMatrix(){
     renderer->IdentityMatrix();
@@ -238,7 +362,217 @@ inline void TranslateMatrix(REAL x1, REAL x2, REAL x3){
     renderer->TranslateMatrix(x1,x2,x3);
 }
 
+inline void RotateMatrix(REAL angle, REAL x, REAL y, REAL z){
+    renderer->RotateMatrix(angle,x,y,z);
+}
+
+// Projection setup wrappers (S6.2)
+inline void Ortho(REAL left, REAL right, REAL bottom, REAL top, REAL zNear, REAL zFar){
+    renderer->Ortho(left,right,bottom,top,zNear,zFar);
+}
+
+inline void Frustum(REAL left, REAL right, REAL bottom, REAL top, REAL zNear, REAL zFar){
+    renderer->Frustum(left,right,bottom,top,zNear,zFar);
+}
+
+inline void Perspective(REAL fovy, REAL aspect, REAL zNear, REAL zFar){
+    renderer->Perspective(fovy,aspect,zNear,zFar);
+}
+
+inline void LookAt(REAL eyeX, REAL eyeY, REAL eyeZ,
+                   REAL centerX, REAL centerY, REAL centerZ,
+                   REAL upX, REAL upY, REAL upZ){
+    renderer->LookAt(eyeX,eyeY,eyeZ,centerX,centerY,centerZ,upX,upY,upZ);
+}
+
+// State management wrappers (S6.1)
+inline void RenderEnableState(int capability){
+    renderer->EnableState(capability);
+}
+
+inline void RenderDisableState(int capability){
+    renderer->DisableState(capability);
+}
+
+inline void RenderBlendFunc(int sfactor, int dfactor){
+    renderer->BlendFunc(sfactor,dfactor);
+}
+
+inline void RenderDepthFunc(int func){
+    renderer->DepthFunc(func);
+}
+
+inline void RenderDepthMask(bool write){
+    renderer->DepthMask(write);
+}
+
+inline void RenderCullFace(int face){
+    renderer->CullFace(face);
+}
+
+inline void RenderFrontFace(int mode){
+    renderer->FrontFace(mode);
+}
+
+inline void RenderLineWidth(REAL width){
+    renderer->LineWidth(width);
+}
+
+inline void RenderPointSize(REAL size){
+    renderer->PointSize(size);
+}
+
+inline void RenderPolygonMode(int face, int mode){
+    renderer->PolygonMode(face,mode);
+}
+
+inline void RenderPolygonOffset(REAL factor, REAL units){
+    renderer->PolygonOffset(factor,units);
+}
+
+inline void RenderColorMask(bool r, bool g, bool b, bool a){
+    renderer->ColorMask(r,g,b,a);
+}
+
+// Viewport/Scissor wrappers (S6.3)
+inline void RenderViewport(int x, int y, int width, int height){
+    renderer->Viewport(x,y,width,height);
+}
+
+inline void RenderGetViewport(int viewport[4]){
+    renderer->GetViewport(viewport);
+}
+
+inline void RenderScissor(int x, int y, int width, int height){
+    renderer->Scissor(x,y,width,height);
+}
+
+// Clear wrappers (S6.4)
+inline void RenderClear(bool color, bool depth, bool stencil = false){
+    renderer->Clear(color,depth,stencil);
+}
+
+inline void RenderClearColor(REAL r, REAL g, REAL b, REAL a){
+    renderer->ClearColor(r,g,b,a);
+}
+
+inline void RenderClearDepth(REAL depth){
+    renderer->ClearDepth(depth);
+}
+
+// Fixed-function lighting wrappers (S7A.0)
+inline void RenderLight(int light, int pname, const REAL* params){
+    renderer->Light(light,pname,params);
+}
+
+inline void RenderMaterial(int face, int pname, const REAL* params){
+    renderer->Material(face,pname,params);
+}
+
+inline void RenderShadeModel(int mode){
+    renderer->ShadeModel(mode);
+}
+
+inline void RenderNormal(REAL x, REAL y, REAL z){
+    renderer->Normal(x,y,z);
+}
+
+// Attribute stack wrappers (S7A.0)
+inline void RenderPushAttrib(int mask){
+    renderer->PushAttrib(mask);
+}
+
+inline void RenderPopAttrib(){
+    renderer->PopAttrib();
+}
+
+// Vertex array wrappers (S7A.0)
+inline void RenderEnableClientState(int array){
+    renderer->EnableClientState(array);
+}
+
+inline void RenderDisableClientState(int array){
+    renderer->DisableClientState(array);
+}
+
+inline void RenderVertexPointer(int size, int type, int stride, const void* ptr){
+    renderer->VertexPointer(size,type,stride,ptr);
+}
+
+inline void RenderColorPointer(int size, int type, int stride, const void* ptr){
+    renderer->ColorPointer(size,type,stride,ptr);
+}
+
+inline void RenderTexCoordPointer(int size, int type, int stride, const void* ptr){
+    renderer->TexCoordPointer(size,type,stride,ptr);
+}
+
+inline void RenderNormalPointer(int type, int stride, const void* ptr){
+    renderer->NormalPointer(type,stride,ptr);
+}
+
+inline void RenderDrawArrays(int mode, int first, int count){
+    renderer->DrawArrays(mode,first,count);
+}
+
+inline void RenderDrawElements(int mode, int count, int type, const void* indices){
+    renderer->DrawElements(mode,count,type,indices);
+}
+
+inline void RenderInterleavedArrays(int format, int stride, const void* pointer){
+    renderer->InterleavedArrays(format,stride,pointer);
+}
+
+inline void RenderGetFloatv(int pname, float* params){
+    renderer->GetFloatv(pname,params);
+}
+
+inline void RenderGetModelviewMatrix(float* matrix){
+    renderer->GetModelviewMatrix(matrix);
+}
+
+inline void RenderGetProjectionMatrix(float* matrix){
+    renderer->GetProjectionMatrix(matrix);
+}
+
+inline void RenderGetIntegerv(int pname, int* params){
+    renderer->GetIntegerv(pname, params);
+}
+
+inline bool RenderIsEnabled(int capability){
+    return renderer->IsEnabled(capability);
+}
+
+inline void RenderClipPlane(int plane, const double* equation){
+    renderer->ClipPlane(plane, equation);
+}
+
+inline void RenderHint(int target, int mode){
+    renderer->Hint(target, mode);
+}
+
+inline void RenderAlphaFunc(int func, REAL ref){
+    renderer->AlphaFunc(func, ref);
+}
+
+// Texture wrappers (S9.0)
+inline void RenderTexParameter(int target, int pname, int param){
+    renderer->TexParameter(target, pname, param);
+}
+
+inline void RenderBindTexture(int target, unsigned int texture){
+    renderer->BindTexture(target, texture);
+}
+
+inline void RenderActiveTexture(int texture){
+    renderer->ActiveTexture(texture);
+}
+
 void sr_RendererCleanup();
-void sr_glRendererInit();
+void sr_gl3RendererInit();
+
+//! Select and initialize renderer based on configuration
+//! @param useGL3 If true, try to use GL3 renderer; if false, use legacy
+void sr_InitRenderer(bool useGL3 = false);
 
 #endif

@@ -28,14 +28,14 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "eWall.h"
 #include "math.h"
 #include "rTexture.h"
-#include "rDisplayList.h"
-#include "eTimer.h"
 #include "rScreen.h"
 #include "eAdvWall.h"
 #include "eCamera.h"
 #include "tConfiguration.h"
 #include "eRectangle.h"
 #include "rRender.h"
+#include "rStaticMesh.h"
+#include "rGeometryCollector.h"
 
 #include <vector>
 
@@ -120,7 +120,7 @@ static tSettingItem<bool> se_RimWrapYConf
 ("RIM_WALL_WRAP_Y",se_RimWrapY);
 
 #ifndef DEDICATED
-static rDisplayList se_rimDisplayList;
+static rStaticMesh se_rimStaticMesh;
 
 extern bool sg_MoviePack();
 
@@ -139,27 +139,43 @@ static rFileTexture se_RimWallWrap(rTextureGroups::TEX_WALL,"textures/rim_wall.p
 void eWallRim::RenderAll( eCamera * camera )
 {
 #ifndef DEDICATED
-    // call or fill display list
-    if ( se_rimDisplayList.Call() )
-    {
-        return;
-    }
-    rDisplayListFiller filler( se_rimDisplayList );
+    (void)camera;
 
-    glEnable(GL_DEPTH_TEST);
-    glDisable(GL_CULL_FACE);
-    
+    // VBO-based rendering
+    RenderEnableState(GL_DEPTH_TEST);
+    RenderDisableState(GL_CULL_FACE);
+
     if ( !sg_MoviePack() )
     {
         ( se_RimWrapY ? se_RimWallWrap : se_RimWallNoWrap).Select();
     }
 
-    for(int i=se_rimWalls.Len()-1;i>=0;i--){
-        se_rimWalls(i)->RenderReal( rDisplayList::IsRecording() ? 0 : camera );
+    // Enable texturing for rim wall rendering
+    sr_SetTextureEnabled(true);
+
+    if ( se_rimStaticMesh.IsBuilt() )
+    {
+        // Render cached VBO
+        se_rimStaticMesh.Render();
     }
-    RenderEnd();
-    
-    glEnable(GL_CULL_FACE);
+    else
+    {
+        // Build VBO by collecting geometry
+        rGeometryCollectionScope collector( se_rimStaticMesh );
+
+        for(int i=se_rimWalls.Len()-1;i>=0;i--){
+            se_rimWalls(i)->RenderReal( 0 );
+        }
+        RenderEnd();
+
+        // Mesh is now built, render it
+        if ( se_rimStaticMesh.IsBuilt() )
+        {
+            se_rimStaticMesh.Render();
+        }
+    }
+
+    RenderEnableState(GL_CULL_FACE);
 #endif
 }
 
@@ -171,7 +187,8 @@ void eWallRim::RenderAll( eCamera * camera )
 void eWallRim::DestroyDisplayList( int inhibitGeneration )
 {
 #ifndef DEDICATED
-    se_rimDisplayList.Clear( inhibitGeneration );
+    (void)inhibitGeneration;
+    se_rimStaticMesh.Invalidate();
 #endif
 }
 

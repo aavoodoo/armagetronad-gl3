@@ -96,8 +96,8 @@ void eDebugLine::Render()
 {
 #ifndef DEDICATED
 #ifdef DEBUGLINE
-    glDisable(GL_TEXTURE_2D);
-    glDisable(GL_LIGHTING);
+    RenderDisableState(GL_TEXTURE_2D);
+    RenderDisableState(GL_LIGHTING);
     BeginLines();
     for (int i = se_lines.Len()-1; i>=0; i--)
     {

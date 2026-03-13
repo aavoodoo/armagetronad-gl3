@@ -86,8 +86,8 @@ void rViewport::Perspective(REAL fov,REAL nnear,REAL ffar,REAL xshift){
     REAL ymul = xmul/aspectratio;
     ProjMatrix();
     xshift *= nnear;
-    glFrustum(-nnear * xmul + xshift, nnear * xmul + xshift, -nnear * ymul, nnear * ymul, nnear, ffar);
-    glTranslatef(xshift, 0.f, 0.f);
+    Frustum(-nnear * xmul + xshift, nnear * xmul + xshift, -nnear * ymul, nnear * ymul, nnear, ffar);
+    TranslateMatrix(xshift, 0.f, 0.f);
 #endif
 
 #if 0 // Z-Man's old and clumsy version
@@ -232,20 +232,26 @@ void rViewportConfiguration::DemonstrateViewport(tString *titles){
 
         RenderEnd();
 
-        glDisable(GL_TEXTURE_2D);
-        glDisable(GL_DEPTH_TEST);
+        RenderDisableState(GL_TEXTURE_2D);
+        RenderDisableState(GL_DEPTH_TEST);
 
-        glColor3f(.1,.1,.4);
-        glRectf(-.9,-.9,.9,.9);
+        Color(.1,.1,.4);
+        BeginQuads();
+        Vertex(-.9, -.9, 0);
+        Vertex(.9, -.9, 0);
+        Vertex(.9, .9, 0);
+        Vertex(-.9, .9, 0);
+        RenderEnd();
 
-        glColor3f(.6,.6,.6);
+        Color(.6,.6,.6);
         BeginLineLoop();
-        glVertex2f(-1,-1);
-        glVertex2f(-1,1);
-        glVertex2f(1,1);
-        glVertex2f(1,-1);
+        Vertex(-1,-1, 0);
+        Vertex(-1,1, 0);
+        Vertex(1,1, 0);
+        Vertex(1,-1, 0);
+        RenderEnd();
 
-        glColor3f(1,1,1);
+        Color(1,1,1);
         DisplayText(0,0,.5,titles[i], sr_fontMenu);
     }
 

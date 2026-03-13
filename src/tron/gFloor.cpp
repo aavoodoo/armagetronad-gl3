@@ -195,7 +195,7 @@ static void MenuBackground(){
         //y=y1;
 
         TexMatrix();
-        glLoadMatrixf(&tm[0][0]);
+        LoadMatrix(&tm[0][0]);
 
         // glScalef(1., 1., 1.);
         // glScalef((REAL)sr_screenWidth/sr_screenHeight/4. * 3., 1., 1.);
@@ -203,22 +203,22 @@ static void MenuBackground(){
 
         BeginQuads();
 
-        glTexCoord2d(x,y);
-        glVertex2f(-1,-1);
+        TexCoord(x,y);
+        Vertex(-1,-1);
 
-        glTexCoord2d(x+width,y);
-        glVertex2f(1,-1);
+        TexCoord(x+width,y);
+        Vertex(1,-1);
 
-        glTexCoord2d(x+width,y-height);
-        glVertex2f(1,1);
+        TexCoord(x+width,y-height);
+        Vertex(1,1);
 
-        glTexCoord2d(x,y-height);
-        glVertex2f(-1,1);
+        TexCoord(x,y-height);
+        Vertex(-1,1);
 
         RenderEnd();
 
         TexMatrix();
-        glLoadIdentity();
+        IdentityMatrix();
     }
 
     gLogo::Display();

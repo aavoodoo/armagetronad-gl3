@@ -50,27 +50,17 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include <memory>
 
 #ifndef DEDICATED
-#include "SDL_thread.h"
-#include "SDL_mutex.h"
+// SDL3: Include via rSDL.h for proper header path
+#include "rSDL.h"
 
-//#ifndef WIN32
-//#define PNG_SCREENSHOT
-//#else
-//#if !SDL_VERSION_ATLEAST(2, 0, 0)
-#define PNG_SCREENSHOT
-//#endif
-//#endif
+// Use stb_image_write for PNG screenshots (replaces libpng)
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+#include "stb_image_write.h"
 
-#ifdef PNG_SCREENSHOT
-#include <png.h>
-#endif
 #include <unistd.h>
-#define SCREENSHOT_PNG_BITDEPTH 8
 #define SCREENSHOT_BYTES_PER_PIXEL 3
 
-#ifndef SDL_OPENGL
-#error "need SDL 1.1"
-#endif
+// SDL3: SDL_OPENGL always defined
 
 #ifndef DEDICATED
 // fence support
@@ -199,55 +189,34 @@ static bool png_screenshot=true;
 static tConfItem<bool> pns("PNG_SCREENSHOT",png_screenshot);
 #ifndef DEDICATED
 
-#ifdef PNG_SCREENSHOT
+// Save screenshot as PNG using stb_image_write
 static void SDL_SavePNG(SDL_Surface *image, tString filename){
-    png_structp png_ptr;
-    png_infop info_ptr;
-    png_byte **row_ptrs;
-    int i;
-    static FILE *fp;
+    // stb_image_write expects rows from top to bottom, but OpenGL gives bottom to top
+    // So we need to flip the image vertically
+    int width = image->w;
+    int height = image->h;
+    int channels = AA_GetSurfaceBytesPerPixel(image);
 
-    if (!(fp = fopen(filename, "wb"))) {
-        fprintf(stderr, "can't open file for writing\n");
+    // Create a flipped copy of the pixel data
+    unsigned char* flipped = (unsigned char*)malloc(width * height * channels);
+    if (!flipped) {
         return;
     }
 
-    if (!(png_ptr = png_create_write_struct(PNG_LIBPNG_VER_STRING, NULL, NULL, NULL))) {
-        return;
+    unsigned char* src = (unsigned char*)image->pixels;
+    for (int y = 0; y < height; y++) {
+        memcpy(
+            flipped + y * width * channels,
+            src + (height - 1 - y) * image->pitch,
+            width * channels
+        );
     }
 
-    if (!(info_ptr = png_create_info_struct(png_ptr))) {
-        png_destroy_write_struct(&png_ptr, (png_infopp)NULL);
-        return;
-    }
+    // Write PNG file
+    stbi_write_png(filename.c_str(), width, height, channels, flipped, width * channels);
 
-    png_init_io(png_ptr, fp);
-
-    png_set_IHDR(png_ptr, info_ptr, sr_screenWidth, sr_screenHeight,
-                 SCREENSHOT_PNG_BITDEPTH, PNG_COLOR_TYPE_RGB,
-                 PNG_INTERLACE_NONE, PNG_COMPRESSION_TYPE_DEFAULT,
-                 PNG_FILTER_TYPE_DEFAULT);
-    png_write_info(png_ptr, info_ptr);
-
-    // get pointers
-    if (!(row_ptrs = (png_byte**) malloc(sr_screenHeight * sizeof(png_byte*)))) {
-        png_destroy_write_struct(&png_ptr, &info_ptr);
-        return;
-    }
-
-    for (i = 0; i < sr_screenHeight; i++) {
-        row_ptrs[i] = (png_byte *)image->pixels + (sr_screenHeight - i - 1)
-                      * image->pitch;
-    }
-
-    png_write_image(png_ptr, row_ptrs);
-    png_write_end(png_ptr, info_ptr);
-    png_destroy_write_struct(&png_ptr, &info_ptr);
-
-    free(row_ptrs);
-    fclose(fp);
+    free(flipped);
 }
-#endif
 #endif
 
 static void make_screenshot(){
@@ -258,10 +227,9 @@ static void make_screenshot(){
     SDL_Surface *image;
     SDL_Surface *temp;
     int idx;
-    image = SDL_CreateRGBSurface(SDL_SWSURFACE, sr_screenWidth, sr_screenHeight,
-                                 24, 0x0000FF, 0x00FF00, 0xFF0000 ,0);
-    temp = SDL_CreateRGBSurface(SDL_SWSURFACE, sr_screenWidth, sr_screenHeight,
-                                24, 0x0000FF, 0x00FF00, 0xFF0000, 0);
+    // SDL3: Use SDL_CreateSurface with pixel format enum
+    image = SDL_CreateSurface(sr_screenWidth, sr_screenHeight, SDL_PIXELFORMAT_RGB24);
+    temp = SDL_CreateSurface(sr_screenWidth, sr_screenHeight, SDL_PIXELFORMAT_RGB24);
 
     // make upside down screenshot (make sure it comes from the screen)
 
@@ -311,19 +279,17 @@ static void make_screenshot(){
             }
 
             // save image
-#ifdef PNG_SCREENSHOT
             if (png_screenshot)
                 SDL_SavePNG(image, tDirectories::Screenshot().GetWritePath( fileName ));
             else
-#endif
                 SDL_SaveBMP(temp, tDirectories::Screenshot().GetWritePath( fileName ) );
             done = true;
         }
     }
 
     // cleanup
-    SDL_FreeSurface(image);
-    SDL_FreeSurface(temp);
+    SDL_DestroySurface(image);
+    SDL_DestroySurface(temp);
 #endif
 }
 
@@ -661,11 +627,7 @@ public:
         // do the actual buffer swap.
         if( reallyDoIt )
         {
-#if SDL_VERSION_ATLEAST(2,0,0)
             SDL_GL_SwapWindow(sr_screen);
-#else
-            SDL_GL_SwapBuffers();
-#endif
 
 #ifdef DEBUG_SWAP_X
             {
@@ -1086,16 +1048,17 @@ static bool sr_netSyncThreadGoOn = true;
 static rSysDep::rNetIdler * sr_netIdler = NULL;
 int sr_NetSyncThread(void *lockVoid)
 {
-    SDL_mutex *lock = (SDL_mutex *)lockVoid;
+    // SDL3: SDL_mutex → SDL_Mutex, SDL_mutexP → SDL_LockMutex, SDL_mutexV → SDL_UnlockMutex
+    SDL_Mutex *lock = (SDL_Mutex *)lockVoid;
 
-    SDL_mutexP(lock);
+    SDL_LockMutex(lock);
 
     while ( sr_netSyncThreadGoOn )
     {
-        SDL_mutexV(lock);
+        SDL_UnlockMutex(lock);
         // wait for network data
         bool toDo = sr_netIdler->Wait();
-        SDL_mutexP(lock);
+        SDL_LockMutex(lock);
 
         if ( toDo )
         {
@@ -1111,13 +1074,13 @@ int sr_NetSyncThread(void *lockVoid)
         }
     }
 
-    SDL_mutexV(lock);
+    SDL_UnlockMutex(lock);
 
     return 0;
 }
 
 static SDL_Thread * sr_netSyncThread = NULL;
-static SDL_mutex * sr_netLock = NULL;
+static SDL_Mutex * sr_netLock = NULL;
 void rSysDep::StartNetSyncThread( rNetIdler * idler )
 {
     sr_netIdler = idler;
@@ -1136,16 +1099,12 @@ void rSysDep::StartNetSyncThread( rNetIdler * idler )
         sr_netLock = SDL_CreateMutex();
 
     // start thread
-#if SDL_VERSION_ATLEAST(2,0,0)
     sr_netSyncThread = SDL_CreateThread( sr_NetSyncThread, "net_sync", sr_netLock );
-#else
-    sr_netSyncThread = SDL_CreateThread( sr_NetSyncThread, sr_netLock );
-#endif
     if ( !sr_netSyncThread )
         return;
 
     // lock mutex, the thread should only do work while the main thread is waiting for the refresh
-    SDL_mutexP( sr_netLock );
+    SDL_LockMutex( sr_netLock );
 }
 
 void rSysDep::StopNetSyncThread()
@@ -1153,7 +1112,7 @@ void rSysDep::StopNetSyncThread()
     // stop and delete thread
     if ( sr_netSyncThread )
     {
-        SDL_mutexV(  sr_netLock );
+        SDL_UnlockMutex(  sr_netLock );
         sr_netSyncThreadGoOn = false;
         SDL_WaitThread( sr_netSyncThread, NULL );
         sr_netSyncThread = NULL;
@@ -1508,7 +1467,7 @@ void rSysDep::SwapGL(){
     else if (s_videoout)
         make_screenshot();
 
-    // actiate motion blur (does not use the game state, so it's OK to call here )
+    // activate motion blur (does not use the game state, so it's OK to call here )
     bool shouldSwap = sr_MotionBlur( time, blurTarget );
     sr_SwapTime().Finish( shouldSwap );
 
@@ -1554,7 +1513,8 @@ void rSysDep::SwapGL(){
 #endif // dedicated
 
 #ifndef DEDICATED
-static SDL_mutex *mut;
+// SDL3: SDL_mutex → SDL_Mutex
+static SDL_Mutex *mut;
 
 static void stuff_init(){
     mut=SDL_CreateMutex();
@@ -1563,25 +1523,23 @@ static void stuff_init(){
 static tInitExit stuff_ie(&stuff_init);
 #endif
 
+#ifndef DEDICATED
 void sr_LockSDL(){
     //std::cerr << "locking...";
-#ifndef DEDICATED
 #ifndef WIN32
     //SDL_mutexP(mut);
-#endif
 #endif
     //std::cerr << " locked!\n";
 }
 
 void sr_UnlockSDL(){
     //std::cerr << "unlocking...";
-#ifndef DEDICATED
 #ifndef WIN32
     //SDL_mutexV(mut);
 #endif
-#endif
     //std::cerr << " unlocked!\n";
 }
+#endif // DEDICATED
 
 #ifndef DEDICATED
 void  rSysDep::ClearGL(){

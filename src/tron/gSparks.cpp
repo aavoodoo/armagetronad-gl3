@@ -28,6 +28,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "gSparks.h"
 #include "eTimer.h"
 #include "rRender.h"
+#include "rEffectsRenderer.h"
 #include "tRandom.h"
 
 #ifdef USEPARTICLES
@@ -158,17 +159,90 @@ void gSpark::Kill(){createTime=lastTime-100000;}
 #ifndef DEDICATED
 void gSpark::Render(const eCamera *cam){
 #ifndef USEPARTICLES
-    glBlendFunc(GL_SRC_ALPHA,GL_ONE);
+    // Batched rendering path using rRenderQueue
+    if (sr_useBatchedEffects)
+    {
+        rBeginSparkBatch();
+        for (int i = SPARKS - 1; i >= 0; i--)
+        {
+            #define rmax 1.2
+            #define gmax 1.1
+            REAL ago = .2;
+            if (ago > se_GameTime() - lastBreak[i])
+                ago = se_GameTime() - lastBreak[i];
+
+            REAL a = heat[i] + 1.5;
+            if (a > 1) a = 1;
+            if (a < 0) a = 0;
+
+            REAL r, g, b;
+            if (!white_sparks)
+            {
+                if (i % 2)
+                {
+                    r = sparkowncolor_r;
+                    g = sparkowncolor_g;
+                    b = sparkowncolor_b;
+                }
+                else
+                {
+                    r = sparkenemycolor_r;
+                    g = sparkenemycolor_g;
+                    b = sparkenemycolor_b;
+                }
+            }
+            else
+            {
+                r = heat[i] + 1;
+                if (r > rmax) r = rmax;
+                if (r > 1) r = 2 - r;
+                if (r < 0) r = 0;
+                g = heat[i] + .5;
+                if (g > gmax) g = gmax;
+                if (g > 1) g = 2 - g;
+                if (g < 0) g = 0;
+                b = heat[i];
+                if (b > 1) b = 1;
+                if (b < 0) b = 0;
+            }
+
+            // Calculate trail end position
+            Vec3 trailEnd = x[i];
+            trailEnd += xDot[i] * (-ago * .8);
+
+            // Submit spark trail
+            rBatchSparkTrail(x[i].x[0], x[i].x[1], x[i].x[2],
+                             trailEnd.x[0], trailEnd.x[1], trailEnd.x[2],
+                             r, g, b, a);
+
+            // Update position tracking (needed for next frame)
+            preLastX[i] = lastX[i];
+            lastX[i] = x[i];
+        }
+        rEndSparkBatch();
+        return;
+    }
+
+    // Legacy immediate mode rendering path
+    // Ensure blending is enabled for spark alpha
+    RenderEnableState(GL_BLEND);
+    RenderBlendFunc(GL_SRC_ALPHA,GL_ONE);
 
     //glMatrixMode(GL_MODELVIEW);
     //glPushMatrix();
     //glLoadIdentity();
 
     //glDisable(GL_TEXTURE);
-    glDisable(GL_TEXTURE_2D);
+    RenderDisableState(GL_TEXTURE_2D);
+
+    // Disable depth test and writing for transparent spark effect
+    RenderDisableState(GL_DEPTH_TEST);
+    RenderDepthMask(false);
 
     BeginLines();
     for (int i=SPARKS-1;i>=0;i--){
+    #undef rmax
+    #undef gmax
     #define rmax 1.2
     #define gmax 1.1
         REAL ago=.2;
@@ -181,9 +255,9 @@ void gSpark::Render(const eCamera *cam){
 
         if(!white_sparks) {
             if(i%2)
-                glColor4f(sparkowncolor_r,sparkowncolor_g,sparkowncolor_b,a);
+                Color(sparkowncolor_r,sparkowncolor_g,sparkowncolor_b,a);
             else
-                glColor4f(sparkenemycolor_r,sparkenemycolor_g,sparkenemycolor_b,a);
+                Color(sparkenemycolor_r,sparkenemycolor_g,sparkenemycolor_b,a);
         }
         else {
             REAL r=heat[i]+1;
@@ -198,7 +272,7 @@ void gSpark::Render(const eCamera *cam){
             if (b>1) b=1;
             if (b<0) b=0;
 
-            glColor4f(r,g,b,a);
+            Color(r,g,b,a);
         }
 
         x[i].RenderVertex();
@@ -210,7 +284,12 @@ void gSpark::Render(const eCamera *cam){
         lastX[i]=x[i];
     }
     RenderEnd();
-    glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
+
+    // Restore depth test and writing
+    RenderEnableState(GL_DEPTH_TEST);
+    RenderDepthMask(true);
+
+    RenderBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
     //glPopMatrix();
 #else
     pCurrentGroup(particle_handle);
@@ -224,15 +303,15 @@ void gSpark::Render(const eCamera *cam){
                                    size3Ofs, vel3Ofs, velB3Ofs, color3Ofs, alpha1Ofs, age1Ofs);
     if(cnt < 1) return;
 
-    glEnableClientState(GL_COLOR_ARRAY);
-    glColorPointer(4, GL_FLOAT, int(flstride) * sizeof(float), ptr + color3Ofs);
+    RenderEnableClientState(GL_COLOR_ARRAY);
+    RenderColorPointer(4, GL_FLOAT, int(flstride) * sizeof(float), ptr + color3Ofs);
 
-    glEnableClientState(GL_VERTEX_ARRAY);
-    glVertexPointer(3, GL_FLOAT, int(flstride) * sizeof(float), ptr + pos3Ofs);
+    RenderEnableClientState(GL_VERTEX_ARRAY);
+    RenderVertexPointer(3, GL_FLOAT, int(flstride) * sizeof(float), ptr + pos3Ofs);
 
-    glDrawArrays(GL_POINTS, 0, cnt);
-    glDisableClientState(GL_VERTEX_ARRAY);
-    glDisableClientState(GL_COLOR_ARRAY);
+    RenderDrawArrays(GL_POINTS, 0, cnt);
+    RenderDisableClientState(GL_VERTEX_ARRAY);
+    RenderDisableClientState(GL_COLOR_ARRAY);
 #endif
 }
 

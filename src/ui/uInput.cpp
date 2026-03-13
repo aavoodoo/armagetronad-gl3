@@ -27,6 +27,10 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 #include <stdarg.h>
 #include "uInput.h"
+#include "uEvent.h"
+#ifndef DEDICATED
+#include "uEventSDL.h"
+#endif
 #include "tMemManager.h"
 #include "rScreen.h"
 #include "tInitExit.h"
@@ -201,25 +205,22 @@ static void su_WriteSanitizedKeyname(std::ostream & s, char const * input)
     }
 }
 
+#ifndef DEDICATED
 // class that manages keyboard input
 class uKeyInput
 {
 public:
     uKeyInput()
     {
-#if SDL_VERSION_ATLEAST(2,0,0)
-        for ( int i = 0; i <= SDL_NUM_SCANCODES; ++i )
-#else
-        for ( int i = 0; i <= SDLK_LAST; ++i )
-#endif
+        // SDL3: SDL_NUM_SCANCODES → SDL_SCANCODE_COUNT
+        for ( int i = 0; i <= SDL_SCANCODE_COUNT; ++i )
         {
             tString displayID;
             tString persistentID;
             tString alternativePersistentID;
-#ifndef DEDICATED
-#if SDL_VERSION_ATLEAST(2,0,0)
+            // SDL3: SDL_GetKeyFromScancode now requires modstate and key_event params
             SDL_Scancode scancode = static_cast<SDL_Scancode>(i);
-            SDL_Keycode key = SDL_GetKeyFromScancode(scancode);
+            SDL_Keycode key = SDL_GetKeyFromScancode(scancode, SDL_KMOD_NONE, false);
             displayID = SDL_GetKeyName(key);
             switch(scancode)
             {
@@ -271,11 +272,6 @@ public:
                 persistentID = "SCANCODE_KP_RIGHTBRACE";
                 break;
             }
-#else
-            SDLKey key = static_cast<SDLKey>(i);
-            displayID = SDL_GetKeyName(key);
-#endif
-#endif
             if(displayID.size() == 0)
             {
                 std::ostringstream s;
@@ -310,11 +306,7 @@ public:
     {
     }
 
-#if SDL_VERSION_ATLEAST(2,0,0)
-    uInput * sdl_keys[SDL_NUM_SCANCODES+1];
-#else
-    uInput * sdl_keys[SDLK_LAST+1];
-#endif
+    uInput * sdl_keys[SDL_SCANCODE_COUNT+1];
 };
 
 static uKeyInput const & su_GetKeyInput()
@@ -322,9 +314,9 @@ static uKeyInput const & su_GetKeyInput()
     static uKeyInput filler;
     return filler;
 }
+#endif // DEDICATED (uKeyInput)
 
 #ifndef DEDICATED
-#if SDL_VERSION_ATLEAST(2,0,0)
 class uTouchInput
 {
 public:
@@ -356,8 +348,7 @@ static uTouchInput const & su_GetTouchInput()
     static uTouchInput filler;
     return filler;
 }
-#endif
-#endif
+#endif // DEDICATED
 
 # define MOUSE_BUTTONS 7
 
@@ -401,7 +392,9 @@ static uMouseInput const & su_GetMouseInput()
 
 void su_KeyInit()
 {
+#ifndef DEDICATED
     su_GetKeyInput();
+#endif
     su_GetMouseInput();
 }
 
@@ -455,7 +448,6 @@ public:
                 readValue >> value;
 
 #ifndef DEDICATED
-#if SDL_VERSION_ATLEAST(2,0,0)
                 // map from old SDLKey to SDL_Scancode
                 switch(value)
                 {
@@ -463,7 +455,8 @@ public:
                     if(value < 127)
                     {
                         // regular keys
-                        value = SDL_GetScancodeFromKey(value);
+                        // SDL3: SDL_GetScancodeFromKey now requires modstate pointer
+                        value = SDL_GetScancodeFromKey(static_cast<SDL_Keycode>(value), NULL);
                     }
                     else if( value >= 282 && value <= 293)
                     {
@@ -488,8 +481,7 @@ public:
                 case 281: value = SDL_SCANCODE_PAGEDOWN; break;
                     // other keys have no unique mapping
                 }
-#endif
-#endif
+#endif // DEDICATED
 
                 if ( value >= 0 && value < (int)su_inputs.size() )
                 {
@@ -634,12 +626,10 @@ public:
     {
         tASSERT( id >= 0 && id < SDL_NumJoysticks() );
 
-        SDL_Joystick * stick = SDL_JoystickOpen( id );
-#if SDL_VERSION_ATLEAST(2,0,0)
-        name = SDL_JoystickName( stick );
-#else
-        name = SDL_JoystickName( id );
-#endif
+        // SDL3: SDL_JoystickOpen → SDL_OpenJoystick
+        SDL_Joystick * stick = SDL_OpenJoystick( id );
+        // SDL3: SDL_JoystickName → SDL_GetJoystickName
+        name = SDL_GetJoystickName( stick );
 
         std::ostringstream iName;
         iName << "JOYSTICK_";
@@ -657,10 +647,11 @@ public:
 
         internalName = iName.str();
 
-        numAxes = SDL_JoystickNumAxes( stick );
-        numButtons = SDL_JoystickNumButtons( stick );
-        numBalls = SDL_JoystickNumBalls( stick );
-        numHats = SDL_JoystickNumHats( stick );
+        // SDL3: SDL_JoystickNumAxes → SDL_GetNumJoystickAxes, etc.
+        numAxes = SDL_GetNumJoystickAxes( stick );
+        numButtons = SDL_GetNumJoystickButtons( stick );
+        numBalls = SDL_GetNumJoystickBalls( stick );
+        numHats = SDL_GetNumJoystickHats( stick );
 
         // populate input types
         if ( numAxes >= 1 )
@@ -801,10 +792,16 @@ public:
     uJoystickInput()
     {
         // create joysticks
-        int numJoysticks = SDL_NumJoysticks();
-        for ( int i = 0; i < numJoysticks; ++i )
+        // SDL3: SDL_NumJoysticks() → SDL_GetJoysticks()
+        int numJoysticks = 0;
+        SDL_JoystickID* joystickIDs = SDL_GetJoysticks(&numJoysticks);
+        if (joystickIDs)
         {
-            joysticks.push_back( new uJoystick( i ) );
+            for ( int i = 0; i < numJoysticks; ++i )
+            {
+                joysticks.push_back( new uJoystick( i ) );
+            }
+            SDL_free(joystickIDs);
         }
     }
 
@@ -840,7 +837,8 @@ static uJoystick * su_GetJoystick( int id )
 void su_JoystickInit()
 {
     su_GetJoystickInput();
-    SDL_JoystickEventState( SDL_ENABLE );
+    // SDL3: SDL_JoystickEventState(SDL_ENABLE) → SDL_SetJoystickEventsEnabled(true)
+    SDL_SetJoystickEventsEnabled(true);
 }
 #endif
 #endif
@@ -976,7 +974,8 @@ static void su_TransformEvent( SDL_Event & e, std::vector< uTransformEventInfo >
 {
     switch (e.type)
     {
-    case SDL_MOUSEMOTION:
+    // SDL3: SDL_MOUSEMOTION → SDL_EVENT_MOUSE_MOTION
+    case SDL_EVENT_MOUSE_MOTION:
         if (!su_enableTouch)
         {
             // ignore events generated by mouse grabbing
@@ -1040,36 +1039,37 @@ static void su_TransformEvent( SDL_Event & e, std::vector< uTransformEventInfo >
             }
         }
         break;
-    case SDL_MOUSEBUTTONDOWN:
-    case SDL_MOUSEBUTTONUP:
+    // SDL3: SDL_MOUSEBUTTONDOWN → SDL_EVENT_MOUSE_BUTTON_DOWN
+    case SDL_EVENT_MOUSE_BUTTON_DOWN:
+    case SDL_EVENT_MOUSE_BUTTON_UP:
         {
             int button=e.button.button;
             if (button<=MOUSE_BUTTONS)
             {
                 info.push_back( uTransformEventInfo(
                                     su_GetMouseInput().button[ button ],
-                                    ( e.type == SDL_MOUSEBUTTONDOWN ) ? 1 : 0 ) );
+                                    ( e.type == SDL_EVENT_MOUSE_BUTTON_DOWN ) ? 1 : 0 ) );
             }
         }
         break;
-#if SDL_VERSION_ATLEAST(2,0,0)
-    case SDL_FINGERDOWN:
-    case SDL_FINGERUP:
-    case SDL_FINGERMOTION:
+    // SDL3: SDL_FINGERDOWN → SDL_EVENT_FINGER_DOWN, etc.
+    case SDL_EVENT_FINGER_DOWN:
+    case SDL_EVENT_FINGER_UP:
+    case SDL_EVENT_FINGER_MOTION:
         if (su_enableTouch==1)
         {
             static SDL_FingerID finger = 0;
 
-            if (e.type == SDL_FINGERDOWN) {
+            if (e.type == SDL_EVENT_FINGER_DOWN) {
                 float px = e.tfinger.x;
                 if (px<0.33)      info.push_back( uTransformEventInfo( su_GetTouchInput().turnLeft, 1 ) );
                 else if (px>0.67) info.push_back( uTransformEventInfo( su_GetTouchInput().turnRight, 1 ) );
                 else if (!finger) {
-                    finger = e.tfinger.fingerId;
+                    finger = e.tfinger.fingerID;  // SDL3: fingerId → fingerID
                     info.push_back( uTransformEventInfo( su_GetTouchInput().brake, 1 ) );
                 }
-            } else if (e.type == SDL_FINGERUP) {
-                if (finger == e.tfinger.fingerId) {
+            } else if (e.type == SDL_EVENT_FINGER_UP) {
+                if (finger == e.tfinger.fingerID) {
                     finger = 0;
                     info.push_back( uTransformEventInfo( su_GetTouchInput().brake, 0 ) );
                 }
@@ -1081,25 +1081,25 @@ static void su_TransformEvent( SDL_Event & e, std::vector< uTransformEventInfo >
             static float dx=0, dy=0;
             static char count = 0;
             static int previous_dir = -1;
-            static int last_time = 0;
+            static Uint64 last_time = 0;  // SDL3: timestamps are Uint64 nanoseconds
 
-            if (e.type == SDL_FINGERDOWN) {
+            if (e.type == SDL_EVENT_FINGER_DOWN) {
                 // if new finger tracking, reset current state
                 if (!finger) {
-                    finger = e.tfinger.fingerId;
+                    finger = e.tfinger.fingerID;
                     count = 0;
                     dx = 0; dy = 0;
                     last_time = e.tfinger.timestamp;
                     previous_dir = su_enableTouch==2 ? -1 : GetPlayerCameraClosestDirection(0);
                 }
-            } else if (e.type == SDL_FINGERUP) {
+            } else if (e.type == SDL_EVENT_FINGER_UP) {
                 // release finger tracking if tracked finger is up
-                if (finger == e.tfinger.fingerId) finger = 0;
-            } else if (e.type == SDL_FINGERMOTION) {
+                if (finger == e.tfinger.fingerID) finger = 0;
+            } else if (e.type == SDL_EVENT_FINGER_MOTION) {
                 // if this finger is tracked, process touch motion analysis
-                if (finger == e.tfinger.fingerId) {
-                    // check motion timeout reset current state
-                    if (e.tfinger.timestamp-last_time>50) {
+                if (finger == e.tfinger.fingerID) {
+                    // check motion timeout reset current state (50ms = 50000000ns)
+                    if (e.tfinger.timestamp-last_time>50000000) {
                         count = 0;
                         dx = 0; dy = 0;
                         last_time = e.tfinger.timestamp;
@@ -1143,29 +1143,21 @@ static void su_TransformEvent( SDL_Event & e, std::vector< uTransformEventInfo >
             }
         }
         break;
-#endif
-    case SDL_KEYDOWN:
-    case SDL_KEYUP:
+    // SDL3: SDL_KEYDOWN → SDL_EVENT_KEY_DOWN, keysym → direct key access
+    case SDL_EVENT_KEY_DOWN:
+    case SDL_EVENT_KEY_UP:
         {
-#if SDL_VERSION_ATLEAST(2,0,0)
             if (e.key.repeat) break;
-            SDL_Keysym &c = e.key.keysym;
-#else
-            SDL_keysym &c = e.key.keysym;
-#endif
 
             info.push_back( uTransformEventInfo(
-#if SDL_VERSION_ATLEAST(2,0,0)
-                                su_GetKeyInput().sdl_keys[ c.scancode ],
-#else
-                                su_GetKeyInput().sdl_keys[ c.sym ],
-#endif
-                                ( e.type == SDL_KEYDOWN ) ? 1 : 0 ) );
+                                su_GetKeyInput().sdl_keys[ e.key.scancode ],
+                                ( e.type == SDL_EVENT_KEY_DOWN ) ? 1 : 0 ) );
 
             break;
         }
 #ifndef NOJOYSTICK
-    case SDL_JOYAXISMOTION:
+    // SDL3: SDL_JOYAXISMOTION → SDL_EVENT_JOYSTICK_AXIS_MOTION
+    case SDL_EVENT_JOYSTICK_AXIS_MOTION:
         {
             uJoystick * joystick = su_GetJoystick( e.jaxis.which );
             if(!joystick) break;
@@ -1180,17 +1172,19 @@ static void su_TransformEvent( SDL_Event & e, std::vector< uTransformEventInfo >
 
             break;
         }
-    case SDL_JOYBUTTONDOWN:
-    case SDL_JOYBUTTONUP:
+    // SDL3: SDL_JOYBUTTONDOWN → SDL_EVENT_JOYSTICK_BUTTON_DOWN
+    case SDL_EVENT_JOYSTICK_BUTTON_DOWN:
+    case SDL_EVENT_JOYSTICK_BUTTON_UP:
     {
         uJoystick * joystick = su_GetJoystick( e.jbutton.which );
         if(!joystick) break;
         info.push_back( uTransformEventInfo(
                             joystick->GetButton( e.jbutton.button ),
-                            ( e.type == SDL_JOYBUTTONDOWN ) ? 1 : 0 ) );
+                            ( e.type == SDL_EVENT_JOYSTICK_BUTTON_DOWN ) ? 1 : 0 ) );
     }
     break;
-    case SDL_JOYHATMOTION:
+    // SDL3: SDL_JOYHATMOTION → SDL_EVENT_JOYSTICK_HAT_MOTION
+    case SDL_EVENT_JOYSTICK_HAT_MOTION:
         {
             info.reserve(4);
 
@@ -1280,7 +1274,8 @@ static void su_TransformEvent( SDL_Event & e, std::vector< uTransformEventInfo >
             }
         }
         break;
-    case SDL_JOYBALLMOTION:
+    // SDL3: SDL_JOYBALLMOTION → SDL_EVENT_JOYSTICK_BALL_MOTION
+    case SDL_EVENT_JOYSTICK_BALL_MOTION:
         {
             uJoystick * joystick = su_GetJoystick( e.jball.which );
             if(!joystick) break;
@@ -1364,6 +1359,8 @@ public:
 };
 }
 
+#ifndef DEDICATED
+
 static void s_InputConfigGeneric(int ePlayer, uAction *&actions,const tOutput &title){
     uMenu input_menu(title);
 
@@ -1408,6 +1405,8 @@ void su_InputConfigGlobal(){
     s_InputConfigGeneric(-1,s_globalActions,"$input_items_global");
 }
 
+#endif // !DEDICATED input configuration menus
+
 
 REAL key_sensitivity=40;
 static double lastTime=0;
@@ -1435,7 +1434,8 @@ void su_HandleDelayedEvents ()
     }
 }
 
-bool su_HandleEvent(SDL_Event &e, bool delayed ){
+// Internal implementation using SDL_Event (will be refactored in future sprint)
+static bool su_HandleEventInternal(SDL_Event &e, bool delayed ){
 #ifndef DEDICATED
     if ( su_delayed && !delayed )
     {
@@ -1484,6 +1484,30 @@ bool su_HandleEvent(SDL_Event &e, bool delayed ){
     return ret;
 #endif
     return false;
+}
+
+// Platform-agnostic event handler (preferred API)
+bool su_HandleEvent(const uEvent &e, bool delayed)
+{
+#ifndef DEDICATED
+    // Convert uEvent back to SDL_Event for now
+    // Future sprint will refactor su_TransformEvent to use uEvent directly
+    SDL_Event sdlEvent;
+    if (uEventSDL::ToSDLEvent(e, sdlEvent))
+    {
+        return su_HandleEventInternal(sdlEvent, delayed);
+    }
+#else
+    (void)e;
+    (void)delayed;
+#endif
+    return false;
+}
+
+// SDL event handler (backward compatibility)
+bool su_HandleEvent(SDL_Event &e, bool delayed)
+{
+    return su_HandleEventInternal(e, delayed);
 }
 
 void su_InputSync(){
@@ -1854,8 +1878,10 @@ void uActionTooltip::ReadVal(std::istream & s )
 }
 
 // *****************************************************
-//  Menuitem for input selection
+//  Menuitem for input selection (graphical client only)
 // *****************************************************
+
+#ifndef DEDICATED
 
 uMenuItemInput::uMenuItemInput(uMenu *M,uAction *a,int p)
     :uMenuItem(M,a->helpText),act(a),ePlayer(p),active(0)
@@ -1912,17 +1938,12 @@ void uMenuItemInput::Enter()
 
 bool uMenuItemInput::Event(SDL_Event &e)
 {
-#ifndef DEDICATED
-    if ( e.type == SDL_KEYDOWN )
+    // SDL3: SDL_KEYDOWN → SDL_EVENT_KEY_DOWN, keysym removed
+    if ( e.type == SDL_EVENT_KEY_DOWN )
     {
-#if SDL_VERSION_ATLEAST(2,0,0)
-        SDL_Keysym &c = e.key.keysym;
-#else
-        SDL_keysym &c = e.key.keysym;
-#endif
         if (!active)
         {
-            if (c.sym==SDLK_DELETE || c.sym==SDLK_BACKSPACE)
+            if (e.key.key==SDLK_DELETE || e.key.key==SDLK_BACKSPACE)
             {
                 // clear all bindings
                 for ( uInputs::const_iterator i = su_inputs.begin(); i != su_inputs.end(); ++i )
@@ -1941,7 +1962,7 @@ bool uMenuItemInput::Event(SDL_Event &e)
         }
 
         // ignore escape
-        if ( c.sym == SDLK_ESCAPE )
+        if ( e.key.key == SDLK_ESCAPE )
         {
             return false;
         }
@@ -1972,6 +1993,7 @@ bool uMenuItemInput::Event(SDL_Event &e)
             return true;
         }
     }
-#endif
     return false;
 }
+
+#endif // !DEDICATED uMenuItemInput methods
