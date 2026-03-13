@@ -1,0 +1,1284 @@
+/*
+
+*************************************************************************
+
+ArmageTron -- Just another Tron Lightcycle Game in 3D.
+Copyright (C) 2000  Manuel Moos (manuel@moosnet.de)
+
+**************************************************************************
+
+This program is free software; you can redistribute it and/or
+modify it under the terms of the GNU General Public License
+as published by the Free Software Foundation; either version 2
+of the License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program; if not, write to the Free Software
+Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
+
+***************************************************************************
+
+*/
+
+#include "aa_config.h"
+
+#ifndef DEDICATED
+
+#include "rGL3Render.h"
+#include "rRenderState.h"
+#include "rScreen.h"
+#include "rGL.h"
+#include "rGeometryCollector.h"
+#include "tMemManager.h"
+#include "tError.h"
+#include "tConsole.h"
+#include <cstring>
+#include <cmath>
+#include <stack>
+#include <iostream>
+#include <atomic>
+#include <glm/glm.hpp>
+#include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/type_ptr.hpp>
+
+gl3Renderer::gl3Renderer()
+    : currentStack_(&modelviewStack_)
+    , textureEnabled_(false)
+    , lightingEnabled_(false)
+    , colorMaterialEnabled_(false)
+    , alphaTestEnabled_(false)
+    , alphaRef_(0.0f)
+    , alphaFunc_(GL_ALWAYS)
+    , shadersLoaded_(false)
+{
+    // Initialize color to white
+    currentColor_[0] = 1.0f;
+    currentColor_[1] = 1.0f;
+    currentColor_[2] = 1.0f;
+    currentColor_[3] = 1.0f;
+
+    // LightState, MaterialState, and ClipPlaneState arrays are now
+    // initialized via C++11 default member initializers in rGL3Render.h
+
+    ChangeFlags(0xffffffff, 0);
+}
+
+gl3Renderer::~gl3Renderer()
+{
+}
+
+bool gl3Renderer::Init()
+{
+    // Shaders will be loaded lazily on first draw when GL context is ready
+    shadersLoaded_ = false;
+    return true;
+}
+
+void gl3Renderer::PrepareForDraw()
+{
+    // Lazy load shaders on first draw when GL context is ready
+    if (!shadersLoaded_)
+    {
+        rShaderManager::Instance().LoadAll();
+        shadersLoaded_ = true;
+    }
+
+    // Select appropriate shader based on state
+    rShader* shader = nullptr;
+    const char* shaderName = "unknown";
+
+    if (lightingEnabled_)
+    {
+        shader = rShaderManager::Instance().Get(rShaderManager::SHADER_LIT);
+        shaderName = "lit";
+    }
+    else if (textureEnabled_)
+    {
+        shader = rShaderManager::Instance().Get(rShaderManager::SHADER_TEXTURED);
+        shaderName = "textured";
+    }
+    else
+    {
+        shader = rShaderManager::Instance().Get(rShaderManager::SHADER_COLORED);
+        shaderName = "colored";
+    }
+
+    if (!shader || !shader->IsValid())
+    {
+        // Log error using atomic counter for thread safety (Issue 17)
+        static std::atomic<int> errorCount{0};
+        int count = errorCount.fetch_add(1, std::memory_order_relaxed);
+        if (count < 10)
+        {
+            tERR_WARN("GL3 renderer: shader '" << shaderName << "' not available. "
+                      << "Rendering will be skipped until shaders are loaded.");
+        }
+        else if (count == 10)
+        {
+            tERR_WARN("GL3 renderer: suppressing further shader errors (10 logged)");
+        }
+        // Issue 1: Clear indication that rendering is being skipped
+        // In GL3+ there's no fixed-function fallback; shader is required
+        return;
+    }
+
+    shader->Use();
+
+    // Issue 4: If shader changed, mark all uniforms dirty (shader has different uniform state)
+    if (shader != lastShader_)
+    {
+        MarkUniformsDirty(DIRTY_ALL);
+        lastShader_ = shader;
+    }
+
+    // Issue 4: Only upload uniforms that have changed
+
+    // MVP and modelview matrices (frequently changing)
+    if (IsUniformDirty(DIRTY_MVP))
+    {
+        float mvp[16];
+        GetMVPMatrix(mvp);
+        shader->SetUniformMatrix4("uMVP", mvp);
+        ClearUniformDirty(DIRTY_MVP);
+    }
+
+    if (IsUniformDirty(DIRTY_MODELVIEW))
+    {
+        // Set modelview matrix for clip plane eye-space testing
+        shader->SetUniformMatrix4("uModelView", modelviewStack_.Get());
+        ClearUniformDirty(DIRTY_MODELVIEW);
+    }
+
+    // Alpha test uniforms
+    if (IsUniformDirty(DIRTY_ALPHA_TEST))
+    {
+        shader->SetUniform("uAlphaTestEnabled", alphaTestEnabled_ ? 1 : 0);
+        shader->SetUniform("uAlphaRef", alphaRef_);
+        shader->SetUniform("uAlphaFunc", alphaFunc_);
+        ClearUniformDirty(DIRTY_ALPHA_TEST);
+    }
+
+    // Clip plane uniforms
+    if (IsUniformDirty(DIRTY_CLIP_PLANES))
+    {
+        SetClipPlaneUniforms(shader);
+        ClearUniformDirty(DIRTY_CLIP_PLANES);
+    }
+
+    // Texture matrix for textured and lit shaders
+    if ((textureEnabled_ || lightingEnabled_) && IsUniformDirty(DIRTY_TEX_MATRIX))
+    {
+        shader->SetUniformMatrix4("uTexMatrix", textureStack_.Get());
+        ClearUniformDirty(DIRTY_TEX_MATRIX);
+    }
+
+    // Issue 8: Set texture sampler once (removed duplicate glActiveTexture call)
+    if (textureEnabled_)
+    {
+        glActiveTexture(GL_TEXTURE0);
+        shader->SetUniform("uTexture", 0); // Texture unit 0
+    }
+
+    // Set lighting uniforms if lit
+    if (lightingEnabled_)
+    {
+        // Projection matrix (only for lit shader)
+        if (IsUniformDirty(DIRTY_PROJECTION))
+        {
+            shader->SetUniformMatrix4("uProjection", projectionStack_.Get());
+            ClearUniformDirty(DIRTY_PROJECTION);
+        }
+
+        // Modelview was already set above, but lit shader also needs normal matrix
+        if (IsUniformDirty(DIRTY_MODELVIEW))
+        {
+            shader->SetUniformMatrix4("uModelView", modelviewStack_.Get());
+        }
+
+        // Normal matrix (inverse transpose of modelview 3x3) - always recompute when modelview changes
+        // This is tied to modelview, so we compute it when modelview is dirty
+        glm::mat4 mv = glm::make_mat4(modelviewStack_.Get());
+        glm::mat3 normalMat = glm::transpose(glm::inverse(glm::mat3(mv)));
+        shader->SetUniformMatrix3("uNormalMatrix", glm::value_ptr(normalMat));
+
+        // Lights
+        if (IsUniformDirty(DIRTY_LIGHTS))
+        {
+            for (int i = 0; i < GL3_MAX_LIGHTS; i++)
+            {
+                char name[64];
+                snprintf(name, sizeof(name), "uLights[%d].position", i);
+                shader->SetUniform(name, lights_[i].position[0], lights_[i].position[1],
+                                   lights_[i].position[2], lights_[i].position[3]);
+                snprintf(name, sizeof(name), "uLights[%d].diffuse", i);
+                shader->SetUniform(name, lights_[i].diffuse[0], lights_[i].diffuse[1],
+                                   lights_[i].diffuse[2], lights_[i].diffuse[3]);
+                snprintf(name, sizeof(name), "uLights[%d].specular", i);
+                shader->SetUniform(name, lights_[i].specular[0], lights_[i].specular[1],
+                                   lights_[i].specular[2], lights_[i].specular[3]);
+                snprintf(name, sizeof(name), "uLights[%d].enabled", i);
+                shader->SetUniform(name, lights_[i].enabled ? 1 : 0);
+            }
+            ClearUniformDirty(DIRTY_LIGHTS);
+        }
+
+        // Material
+        if (IsUniformDirty(DIRTY_MATERIAL))
+        {
+            shader->SetUniform("uMaterial.diffuse", material_.diffuse[0], material_.diffuse[1],
+                               material_.diffuse[2], material_.diffuse[3]);
+            shader->SetUniform("uMaterial.specular", material_.specular[0], material_.specular[1],
+                               material_.specular[2], material_.specular[3]);
+            shader->SetUniform("uMaterial.shininess", material_.shininess);
+            ClearUniformDirty(DIRTY_MATERIAL);
+        }
+
+        shader->SetUniform("uTextureEnabled", textureEnabled_ ? 1 : 0);
+
+        // Color material state
+        if (IsUniformDirty(DIRTY_COLOR_MATERIAL))
+        {
+            shader->SetUniform("uColorMaterial", colorMaterialEnabled_ ? 1 : 0);
+            ClearUniformDirty(DIRTY_COLOR_MATERIAL);
+        }
+    }
+}
+
+void gl3Renderer::PrepareForVBODraw()
+{
+    // Flush any pending immediate mode geometry
+    End(true);
+
+    // Prepare shader and uniforms for VBO drawing
+    PrepareForDraw();
+}
+
+void gl3Renderer::SetTextureEnabled(bool enabled)
+{
+    textureEnabled_ = enabled;
+}
+
+void gl3Renderer::SetLightingEnabled(bool enabled)
+{
+    lightingEnabled_ = enabled;
+}
+
+void gl3Renderer::GetMVPMatrix(float* mvp)
+{
+    glm::mat4 proj = glm::make_mat4(projectionStack_.Get());
+    glm::mat4 mv = glm::make_mat4(modelviewStack_.Get());
+    glm::mat4 result = proj * mv;
+    memcpy(mvp, glm::value_ptr(result), 16 * sizeof(float));
+}
+
+// Vertex operations
+void gl3Renderer::Vertex(REAL x, REAL y)
+{
+    batch_.Vertex2(x, y);
+}
+
+void gl3Renderer::Vertex(REAL x, REAL y, REAL z)
+{
+    // Route to geometry collector if active
+    if (rGeometryCollector::IsCollecting())
+    {
+        rGeometryCollector::AddVertex(x, y, z);
+    }
+
+    batch_.Vertex(x, y, z);
+}
+
+void gl3Renderer::Vertex3(REAL* x)
+{
+    // Issue 6: Null pointer validation
+    if (!x)
+    {
+        tERR_WARN("gl3Renderer::Vertex3 called with null pointer");
+        return;
+    }
+    batch_.Vertex(x[0], x[1], x[2]);
+}
+
+void gl3Renderer::Vertex(REAL x, REAL y, REAL z, REAL w)
+{
+    // Perspective divide with epsilon check to avoid infinity
+    const float epsilon = 1e-6f;
+    if (std::abs(w) > epsilon && std::abs(w - 1.0f) > epsilon)
+    {
+        batch_.Vertex(x / w, y / w, z / w);
+    }
+    else if (std::abs(w) <= epsilon)
+    {
+        // w is essentially zero, use the point at infinity (just use x,y,z)
+        batch_.Vertex(x, y, z);
+    }
+    else
+    {
+        batch_.Vertex(x, y, z);
+    }
+}
+
+void gl3Renderer::TexCoord(REAL u, REAL v)
+{
+    // Route to geometry collector if active
+    if (rGeometryCollector::IsCollecting())
+    {
+        rGeometryCollector::SetTexCoord(u, v);
+    }
+    batch_.TexCoord(u, v);
+    textureEnabled_ = true;
+}
+
+void gl3Renderer::TexCoord(REAL u, REAL v, REAL w)
+{
+    // Route to geometry collector if active (use u, v only)
+    if (rGeometryCollector::IsCollecting())
+    {
+        rGeometryCollector::SetTexCoord(u, v);
+    }
+    batch_.TexCoord3(u, v, w);
+    textureEnabled_ = true;
+}
+
+void gl3Renderer::TexCoord(REAL u, REAL v, REAL w, REAL t)
+{
+    // Route to geometry collector if active (use u, v only)
+    if (rGeometryCollector::IsCollecting())
+    {
+        rGeometryCollector::SetTexCoord(u, v);
+    }
+    // Ignore t component, use 3D texcoord
+    batch_.TexCoord3(u, v, w);
+    textureEnabled_ = true;
+}
+
+void gl3Renderer::TexVertex(REAL x, REAL y, REAL z, REAL u, REAL v)
+{
+    // Route to geometry collector if active
+    if (rGeometryCollector::IsCollecting())
+    {
+        rGeometryCollector::SetTexCoord(u, v);
+        rGeometryCollector::AddVertex(x, y, z);
+    }
+
+    batch_.TexCoord(u, v);
+    batch_.Vertex(x, y, z);
+    textureEnabled_ = true;
+}
+
+void gl3Renderer::Color(REAL r, REAL g, REAL b)
+{
+    currentColor_[0] = r;
+    currentColor_[1] = g;
+    currentColor_[2] = b;
+    currentColor_[3] = 1.0f;
+    batch_.Color(r, g, b, 1.0f);
+}
+
+void gl3Renderer::Color(REAL r, REAL g, REAL b, REAL a)
+{
+    currentColor_[0] = r;
+    currentColor_[1] = g;
+    currentColor_[2] = b;
+    currentColor_[3] = a;
+    batch_.Color(r, g, b, a);
+
+    // Route to geometry collector if active
+    if (rGeometryCollector::IsCollecting())
+    {
+        rGeometryCollector::SetColor(r, g, b, a);
+    }
+}
+
+void gl3Renderer::End(bool force)
+{
+    // Route to geometry collector if active
+    if (rGeometryCollector::IsCollecting())
+    {
+        rGeometryCollector::EndPrimitive();
+    }
+
+    if (batch_.IsActive() && force)
+    {
+        PrepareForDraw();
+        batch_.End();
+    }
+}
+
+// Primitive begin operations
+void gl3Renderer::BeginLines()
+{
+    BeginPrimitive(GL_LINES);
+}
+
+void gl3Renderer::BeginTriangles()
+{
+    BeginPrimitiveWithCollector(GL_TRIANGLES);
+}
+
+void gl3Renderer::BeginQuads()
+{
+    BeginPrimitiveWithCollector(GL_QUADS); // Will be converted to triangles
+}
+
+void gl3Renderer::BeginLineStrip()
+{
+    BeginPrimitive(GL_LINE_STRIP);
+}
+
+void gl3Renderer::BeginLineLoop()
+{
+    BeginPrimitive(GL_LINE_LOOP);
+}
+
+void gl3Renderer::BeginTriangleStrip()
+{
+    BeginPrimitive(GL_TRIANGLE_STRIP);
+}
+
+void gl3Renderer::BeginQuadStrip()
+{
+    // QuadStrip needs special handling - convert to triangle strip
+    BeginPrimitive(GL_QUAD_STRIP);
+}
+
+void gl3Renderer::BeginTriangleFan()
+{
+    BeginPrimitive(GL_TRIANGLE_FAN);
+}
+
+void gl3Renderer::BeginPolygon()
+{
+    // Polygon is basically a triangle fan
+    BeginPrimitive(GL_TRIANGLE_FAN);
+}
+
+void gl3Renderer::Line(REAL x1, REAL y1, REAL z1, REAL x2, REAL y2, REAL z2)
+{
+    BeginLines();
+    Vertex(x1, y1, z1);
+    Vertex(x2, y2, z2);
+    End(true);
+}
+
+// Matrix operations
+void gl3Renderer::ProjMatrix()
+{
+    End(true);
+    currentStack_ = &projectionStack_;
+}
+
+void gl3Renderer::ModelMatrix()
+{
+    End(true);
+    currentStack_ = &modelviewStack_;
+}
+
+void gl3Renderer::TexMatrix()
+{
+    End(true);
+    currentStack_ = &textureStack_;
+}
+
+void gl3Renderer::PushMatrix()
+{
+    currentStack_->Push();
+}
+
+void gl3Renderer::PopMatrix()
+{
+    End(true);
+    currentStack_->Pop();
+    MarkMatrixDirty();
+}
+
+void gl3Renderer::MultMatrix(REAL mdata[4][4])
+{
+    End(true);
+    currentStack_->MultRowMajor(mdata);
+    MarkMatrixDirty();
+}
+
+void gl3Renderer::MultMatrixFlat(const REAL* mdata)
+{
+    End(true);
+    currentStack_->Mult(mdata);
+    MarkMatrixDirty();
+}
+
+void gl3Renderer::LoadMatrixFlat(const REAL* mdata)
+{
+    End(true);
+    currentStack_->Load(mdata);
+    MarkMatrixDirty();
+}
+
+void gl3Renderer::IdentityMatrix()
+{
+    End(true);
+    currentStack_->LoadIdentity();
+    MarkMatrixDirty();
+}
+
+void gl3Renderer::ScaleMatrix(REAL f)
+{
+    End(true);
+    currentStack_->Scale(f);
+    MarkMatrixDirty();
+}
+
+void gl3Renderer::ScaleMatrix(REAL f1, REAL f2, REAL f3)
+{
+    End(true);
+    currentStack_->Scale(f1, f2, f3);
+    MarkMatrixDirty();
+}
+
+void gl3Renderer::TranslateMatrix(REAL x1, REAL x2, REAL x3)
+{
+    End(true);
+    currentStack_->Translate(x1, x2, x3);
+    MarkMatrixDirty();
+}
+
+void gl3Renderer::RotateMatrix(REAL angle, REAL x, REAL y, REAL z)
+{
+    End(true);
+    currentStack_->Rotate(angle, x, y, z);
+    MarkMatrixDirty();
+}
+
+// Projection setup
+void gl3Renderer::Ortho(REAL left, REAL right, REAL bottom, REAL top, REAL zNear, REAL zFar)
+{
+    End(true);
+    currentStack_->Ortho(left, right, bottom, top, zNear, zFar);
+    MarkMatrixDirty();
+}
+
+void gl3Renderer::Frustum(REAL left, REAL right, REAL bottom, REAL top, REAL zNear, REAL zFar)
+{
+    End(true);
+    // glFrustum multiplies onto current matrix, not replaces
+    glm::mat4 frustum = glm::frustum(left, right, bottom, top, zNear, zFar);
+    currentStack_->Mult(glm::value_ptr(frustum));
+    MarkMatrixDirty();
+}
+
+void gl3Renderer::Perspective(REAL fovy, REAL aspect, REAL zNear, REAL zFar)
+{
+    End(true);
+    currentStack_->Perspective(fovy, aspect, zNear, zFar);
+    MarkMatrixDirty();
+}
+
+void gl3Renderer::LookAt(REAL eyeX, REAL eyeY, REAL eyeZ,
+                         REAL centerX, REAL centerY, REAL centerZ,
+                         REAL upX, REAL upY, REAL upZ)
+{
+    End(true);
+    currentStack_->LookAt(eyeX, eyeY, eyeZ, centerX, centerY, centerZ, upX, upY, upZ);
+    MarkMatrixDirty();
+}
+
+// State management
+void gl3Renderer::EnableState(int capability)
+{
+    SetCapabilityState(capability, true);
+}
+
+void gl3Renderer::DisableState(int capability)
+{
+    SetCapabilityState(capability, false);
+}
+
+void gl3Renderer::BlendFunc(int sfactor, int dfactor)
+{
+    if (rRenderState::Get().SetBlendFunc(sfactor, dfactor))
+    {
+        End(true);
+        glBlendFunc(sfactor, dfactor);
+    }
+}
+
+void gl3Renderer::DepthFunc(int func)
+{
+    if (rRenderState::Get().SetDepthFunc(func))
+    {
+        End(true);
+        glDepthFunc(func);
+    }
+}
+
+void gl3Renderer::DepthMask(bool write)
+{
+    if (rRenderState::Get().SetDepthMask(write))
+    {
+        End(true);
+        glDepthMask(write ? GL_TRUE : GL_FALSE);
+    }
+}
+
+void gl3Renderer::CullFace(int face)
+{
+    if (rRenderState::Get().SetCullFace(face))
+    {
+        End(true);
+        glCullFace(face);
+    }
+}
+
+void gl3Renderer::FrontFace(int mode)
+{
+    if (rRenderState::Get().SetFrontFace(mode))
+    {
+        End(true);
+        glFrontFace(mode);
+    }
+}
+
+void gl3Renderer::LineWidth(REAL width)
+{
+    if (rRenderState::Get().SetLineWidth(width))
+    {
+        End(true);
+        glLineWidth(width);
+    }
+}
+
+void gl3Renderer::PointSize(REAL size)
+{
+    End(true);
+    glPointSize(size);
+}
+
+void gl3Renderer::PolygonMode(int face, int mode)
+{
+    End(true);
+    glPolygonMode(face, mode);
+}
+
+void gl3Renderer::PolygonOffset(REAL factor, REAL units)
+{
+    End(true);
+    glPolygonOffset(factor, units);
+}
+
+void gl3Renderer::ColorMask(bool r, bool g, bool b, bool a)
+{
+    End(true);
+    glColorMask(r ? GL_TRUE : GL_FALSE, g ? GL_TRUE : GL_FALSE,
+                b ? GL_TRUE : GL_FALSE, a ? GL_TRUE : GL_FALSE);
+}
+
+// Viewport/Scissor
+void gl3Renderer::Viewport(int x, int y, int width, int height)
+{
+    End(true);
+    glViewport(x, y, width, height);
+}
+
+void gl3Renderer::GetViewport(int viewport[4])
+{
+    glGetIntegerv(GL_VIEWPORT, viewport);
+}
+
+void gl3Renderer::Scissor(int x, int y, int width, int height)
+{
+    End(true);
+    glScissor(x, y, width, height);
+}
+
+// Clear operations
+void gl3Renderer::Clear(bool color, bool depth, bool stencil)
+{
+    End(true);
+    GLbitfield mask = 0;
+    if (color) mask |= GL_COLOR_BUFFER_BIT;
+    if (depth) mask |= GL_DEPTH_BUFFER_BIT;
+    if (stencil) mask |= GL_STENCIL_BUFFER_BIT;
+    if (mask) glClear(mask);
+}
+
+void gl3Renderer::ClearColor(REAL r, REAL g, REAL b, REAL a)
+{
+    if (rRenderState::Get().SetClearColor(r, g, b, a))
+    {
+        glClearColor(r, g, b, a);
+    }
+}
+
+void gl3Renderer::ClearDepth(REAL depth)
+{
+    glClearDepth(depth);
+}
+
+// Lighting
+void gl3Renderer::Light(int light, int pname, const REAL* params)
+{
+    End(true);
+    int idx = light - GL_LIGHT0;
+    if (idx < 0 || idx >= GL3_MAX_LIGHTS)
+    {
+        // Issue 10: Log warning for invalid light index
+        tERR_WARN("gl3Renderer::Light: invalid light index " << idx);
+        return;
+    }
+
+    switch (pname)
+    {
+    case GL_POSITION:
+        {
+            // Transform light position by current modelview matrix (like legacy GL)
+            glm::vec4 pos(params[0], params[1], params[2], params[3]);
+            glm::mat4 mv = glm::make_mat4(modelviewStack_.Get());
+            glm::vec4 transformedPos = mv * pos;
+            lights_[idx].position[0] = transformedPos.x;
+            lights_[idx].position[1] = transformedPos.y;
+            lights_[idx].position[2] = transformedPos.z;
+            lights_[idx].position[3] = transformedPos.w;
+        }
+        break;
+    case GL_DIFFUSE:
+        memcpy(lights_[idx].diffuse, params, 4 * sizeof(float));
+        break;
+    case GL_SPECULAR:
+        memcpy(lights_[idx].specular, params, 4 * sizeof(float));
+        break;
+    }
+
+    // Issue 4: Mark lights dirty for uniform caching
+    MarkUniformsDirty(DIRTY_LIGHTS);
+}
+
+void gl3Renderer::Material(int face, int pname, const REAL* params)
+{
+    End(true);
+    (void)face; // We apply to both faces
+
+    switch (pname)
+    {
+    case GL_DIFFUSE:
+        memcpy(material_.diffuse, params, 4 * sizeof(float));
+        break;
+    case GL_SPECULAR:
+        memcpy(material_.specular, params, 4 * sizeof(float));
+        break;
+    case GL_SHININESS:
+        material_.shininess = params[0];
+        break;
+    case GL_AMBIENT_AND_DIFFUSE:
+        memcpy(material_.diffuse, params, 4 * sizeof(float));
+        break;
+    }
+
+    // Issue 4: Mark material dirty for uniform caching
+    MarkUniformsDirty(DIRTY_MATERIAL);
+}
+
+void gl3Renderer::ShadeModel(int mode)
+{
+    // Flat/smooth shading is handled differently in GL3
+    // For now, we always use smooth shading
+    (void)mode;
+}
+
+void gl3Renderer::Normal(REAL x, REAL y, REAL z)
+{
+    batch_.Normal(x, y, z);
+}
+
+// Software attribute stack (replaces deprecated glPushAttrib/glPopAttrib)
+gl3Renderer::AttribState gl3Renderer::SaveAttribState() const
+{
+    AttribState state;
+    state.textureEnabled = textureEnabled_;
+    state.lightingEnabled = lightingEnabled_;
+    state.colorMaterialEnabled = colorMaterialEnabled_;
+    state.alphaTestEnabled = alphaTestEnabled_;
+    state.alphaRef = alphaRef_;
+    state.alphaFunc = alphaFunc_;
+
+    // Query GL state for other attributes
+    state.blendEnabled = glIsEnabled(GL_BLEND) == GL_TRUE;
+    state.depthTestEnabled = glIsEnabled(GL_DEPTH_TEST) == GL_TRUE;
+    state.cullFaceEnabled = glIsEnabled(GL_CULL_FACE) == GL_TRUE;
+
+    glGetIntegerv(GL_BLEND_SRC, &state.blendSrc);
+    glGetIntegerv(GL_BLEND_DST, &state.blendDst);
+    glGetIntegerv(GL_DEPTH_FUNC, &state.depthFunc);
+
+    GLboolean dm;
+    glGetBooleanv(GL_DEPTH_WRITEMASK, &dm);
+    state.depthMask = (dm == GL_TRUE);
+
+    glGetIntegerv(GL_CULL_FACE_MODE, &state.cullFace);
+    glGetIntegerv(GL_FRONT_FACE, &state.frontFace);
+    glGetFloatv(GL_LINE_WIDTH, &state.lineWidth);
+
+    return state;
+}
+
+void gl3Renderer::RestoreAttribState(const AttribState& state)
+{
+    textureEnabled_ = state.textureEnabled;
+    lightingEnabled_ = state.lightingEnabled;
+    colorMaterialEnabled_ = state.colorMaterialEnabled;
+    alphaTestEnabled_ = state.alphaTestEnabled;
+    alphaRef_ = state.alphaRef;
+    alphaFunc_ = state.alphaFunc;
+
+    // Restore GL state
+    if (state.blendEnabled)
+        glEnable(GL_BLEND);
+    else
+        glDisable(GL_BLEND);
+
+    if (state.depthTestEnabled)
+        glEnable(GL_DEPTH_TEST);
+    else
+        glDisable(GL_DEPTH_TEST);
+
+    if (state.cullFaceEnabled)
+        glEnable(GL_CULL_FACE);
+    else
+        glDisable(GL_CULL_FACE);
+
+    glBlendFunc(state.blendSrc, state.blendDst);
+    glDepthFunc(state.depthFunc);
+    glDepthMask(state.depthMask ? GL_TRUE : GL_FALSE);
+    glCullFace(state.cullFace);
+    glFrontFace(state.frontFace);
+    glLineWidth(state.lineWidth);
+
+    // Invalidate render state cache since we changed GL state directly
+    rRenderState::Get().Invalidate();
+}
+
+// Issue 9: Maximum attribute stack depth
+static const size_t MAX_ATTRIB_STACK_DEPTH = 16;
+
+bool gl3Renderer::CanPushAttrib() const
+{
+    return attribStack_.size() < MAX_ATTRIB_STACK_DEPTH;
+}
+
+void gl3Renderer::PushAttrib(int mask)
+{
+    End(true);
+    (void)mask;  // We save all relevant state regardless of mask
+
+    // Issue 9: Stack overflow protection
+    if (attribStack_.size() >= MAX_ATTRIB_STACK_DEPTH)
+    {
+        tERR_WARN("gl3Renderer::PushAttrib: stack depth limit (" << MAX_ATTRIB_STACK_DEPTH
+                  << ") exceeded - push ignored");
+        return;
+    }
+
+    attribStack_.push(SaveAttribState());
+}
+
+void gl3Renderer::PopAttrib()
+{
+    End(true);
+    if (!attribStack_.empty())
+    {
+        RestoreAttribState(attribStack_.top());
+        attribStack_.pop();
+    }
+    else
+    {
+        tERR_WARN("gl3Renderer::PopAttrib called with empty stack");
+    }
+}
+
+// Vertex arrays - use modern attribute pointers for shader compatibility
+// Attribute locations match shader layout:
+// 0 = position, 1 = color, 2 = texcoord, 3 = normal
+
+void gl3Renderer::EnableClientState(int array)
+{
+    SetClientStateArray(array, true);
+}
+
+void gl3Renderer::DisableClientState(int array)
+{
+    SetClientStateArray(array, false);
+}
+
+void gl3Renderer::VertexPointer(int size, int type, int stride, const void* ptr)
+{
+    End(true);
+    // Attribute 0 = position
+    glVertexAttribPointer(0, size, type, GL_FALSE, stride, ptr);
+}
+
+void gl3Renderer::ColorPointer(int size, int type, int stride, const void* ptr)
+{
+    End(true);
+    // Attribute 1 = color
+    glVertexAttribPointer(1, size, type, GL_FALSE, stride, ptr);
+}
+
+void gl3Renderer::TexCoordPointer(int size, int type, int stride, const void* ptr)
+{
+    End(true);
+    // Attribute 2 = texcoord
+    glVertexAttribPointer(2, size, type, GL_FALSE, stride, ptr);
+}
+
+void gl3Renderer::NormalPointer(int type, int stride, const void* ptr)
+{
+    End(true);
+    // Attribute 3 = normal, always size 3
+    glVertexAttribPointer(3, 3, type, GL_FALSE, stride, ptr);
+}
+
+void gl3Renderer::DrawArrays(int mode, int first, int count)
+{
+    End(true);
+    PrepareForDraw();
+    glDrawArrays(mode, first, count);
+}
+
+void gl3Renderer::DrawElements(int mode, int count, int type, const void* indices)
+{
+    End(true);
+    PrepareForDraw();
+    glDrawElements(mode, count, type, indices);
+}
+
+void gl3Renderer::InterleavedArrays(int format, int stride, const void* pointer)
+{
+    End(true);
+    // For interleaved arrays, set up attribute pointers based on format
+    // This is a simplified version - handle common formats
+    switch (format)
+    {
+    case GL_V3F:
+        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, pointer);
+        glEnableVertexAttribArray(0);
+        break;
+    case GL_C4F_N3F_V3F:
+        glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, stride, pointer);
+        glVertexAttribPointer(3, 3, GL_FLOAT, GL_FALSE, stride, (const char*)pointer + 16);
+        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, (const char*)pointer + 28);
+        glEnableVertexAttribArray(0);
+        glEnableVertexAttribArray(1);
+        glEnableVertexAttribArray(3);
+        break;
+    case GL_T2F_V3F:
+        glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, stride, pointer);
+        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, (const char*)pointer + 8);
+        glEnableVertexAttribArray(0);
+        glEnableVertexAttribArray(2);
+        break;
+    case GL_T2F_N3F_V3F:
+        glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, stride, pointer);
+        glVertexAttribPointer(3, 3, GL_FLOAT, GL_FALSE, stride, (const char*)pointer + 8);
+        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, (const char*)pointer + 20);
+        glEnableVertexAttribArray(0);
+        glEnableVertexAttribArray(2);
+        glEnableVertexAttribArray(3);
+        break;
+    default:
+        // Unknown format - warn and skip
+        {
+            static bool warnedOnce = false;
+            if (!warnedOnce)
+            {
+                tERR_WARN("gl3Renderer::InterleavedArrays: unsupported format " << format);
+                warnedOnce = true;
+            }
+        }
+        break;
+    }
+}
+
+// State queries
+void gl3Renderer::GetFloatv(int pname, float* params)
+{
+    if (pname == GL_MODELVIEW_MATRIX)
+    {
+        memcpy(params, modelviewStack_.Get(), 16 * sizeof(float));
+    }
+    else if (pname == GL_PROJECTION_MATRIX)
+    {
+        memcpy(params, projectionStack_.Get(), 16 * sizeof(float));
+    }
+    else
+    {
+        glGetFloatv(pname, params);
+    }
+}
+
+void gl3Renderer::GetModelviewMatrix(float* matrix)
+{
+    memcpy(matrix, modelviewStack_.Get(), 16 * sizeof(float));
+}
+
+void gl3Renderer::GetProjectionMatrix(float* matrix)
+{
+    memcpy(matrix, projectionStack_.Get(), 16 * sizeof(float));
+}
+
+void gl3Renderer::GetIntegerv(int pname, int* params)
+{
+    // Return our shader-supported clip plane count
+    if (pname == GL_MAX_CLIP_PLANES)
+    {
+        *params = GL3_MAX_CLIP_PLANES;
+        return;
+    }
+    glGetIntegerv(pname, params);
+}
+
+bool gl3Renderer::IsEnabled(int capability)
+{
+    if (capability == GL_TEXTURE_2D) return textureEnabled_;
+    if (capability == GL_LIGHTING) return lightingEnabled_;
+    if (capability == GL_LIGHT0) return lights_[0].enabled;
+    if (capability == GL_LIGHT1) return lights_[1].enabled;
+    if (capability == GL_ALPHA_TEST) return alphaTestEnabled_;
+    if (capability == GL_COLOR_MATERIAL) return colorMaterialEnabled_;
+    return glIsEnabled(capability) == GL_TRUE;
+}
+
+// Hints
+void gl3Renderer::Hint(int target, int mode)
+{
+    glHint(target, mode);
+}
+
+// Alpha test
+void gl3Renderer::AlphaFunc(int func, REAL ref)
+{
+    alphaFunc_ = func;
+    alphaRef_ = ref;
+    alphaTestEnabled_ = true;
+    // Issue 4: Mark alpha test dirty for uniform caching
+    MarkUniformsDirty(DIRTY_ALPHA_TEST);
+}
+
+void gl3Renderer::ClipPlane(int plane, const double* equation)
+{
+    // Convert GL_CLIP_PLANEn to index
+    int index = plane - GL_CLIP_PLANE0;
+    if (index < 0 || index >= GL3_MAX_CLIP_PLANES)
+    {
+        // Issue 10: Log warning for invalid clip plane
+        tERR_WARN("gl3Renderer::ClipPlane: invalid plane index " << index);
+        return;
+    }
+
+    // Store the plane equation as-is (in eye/screen space for map widget usage).
+    // The shader will test transformed (eye-space) vertex positions against this plane.
+    clipPlanes_[index].equation[0] = static_cast<float>(equation[0]);
+    clipPlanes_[index].equation[1] = static_cast<float>(equation[1]);
+    clipPlanes_[index].equation[2] = static_cast<float>(equation[2]);
+    clipPlanes_[index].equation[3] = static_cast<float>(equation[3]);
+
+    // Issue 4: Mark clip planes dirty for uniform caching
+    MarkUniformsDirty(DIRTY_CLIP_PLANES);
+}
+
+// Texture operations
+void gl3Renderer::TexParameter(int target, int pname, int param)
+{
+    glTexParameteri(target, pname, param);
+}
+
+void gl3Renderer::BindTexture(int target, unsigned int texture)
+{
+    glBindTexture(target, texture);
+}
+
+void gl3Renderer::ActiveTexture(int texture)
+{
+    glActiveTexture(texture);
+}
+
+void gl3Renderer::ReallySetFlag(flag f, bool c)
+{
+    GLenum fl = GL_DEPTH_TEST;
+    switch (f)
+    {
+    case ALPHA_BLEND:
+        fl = GL_BLEND;
+        break;
+    case DEPTH_TEST:
+        fl = GL_DEPTH_TEST;
+        break;
+    default:
+        break;
+    }
+
+    if (c)
+        glEnable(fl);
+    else
+        glDisable(fl);
+}
+
+// Helper methods for code simplification
+
+// Issue 4: Mark appropriate matrix dirty flags based on current stack
+void gl3Renderer::MarkMatrixDirty()
+{
+    if (currentStack_ == &projectionStack_)
+    {
+        MarkUniformsDirty(DIRTY_MVP | DIRTY_PROJECTION);
+    }
+    else if (currentStack_ == &modelviewStack_)
+    {
+        MarkUniformsDirty(DIRTY_MVP | DIRTY_MODELVIEW);
+    }
+    else if (currentStack_ == &textureStack_)
+    {
+        MarkUniformsDirty(DIRTY_TEX_MATRIX);
+    }
+}
+
+void gl3Renderer::SetClipPlaneUniforms(rShader* shader)
+{
+    // Issue 12: Track if any planes are enabled for early exit optimization
+    bool anyEnabled = false;
+    for (int i = 0; i < GL3_MAX_CLIP_PLANES; i++)
+    {
+        if (clipPlanes_[i].enabled)
+        {
+            anyEnabled = true;
+            break;
+        }
+    }
+
+    // Issue 11: Buffer size is adequate for "uClipPlane%dEnabled" pattern (max ~20 chars)
+    for (int i = 0; i < GL3_MAX_CLIP_PLANES; i++)
+    {
+        char name[64];
+        snprintf(name, sizeof(name), "uClipPlane%d", i);
+        shader->SetUniform(name, clipPlanes_[i].equation[0], clipPlanes_[i].equation[1],
+                           clipPlanes_[i].equation[2], clipPlanes_[i].equation[3]);
+        snprintf(name, sizeof(name), "uClipPlane%dEnabled", i);
+        shader->SetUniform(name, clipPlanes_[i].enabled ? 1 : 0);
+
+        // Issue 12: If no planes are enabled and we've set them all to disabled, we're done
+        // (Can't early exit mid-loop since shaders need all uniforms set, but this comment
+        // documents the design decision)
+    }
+}
+
+void gl3Renderer::SetCapabilityState(int capability, bool enabled)
+{
+    End(true);
+
+    if (capability == GL_TEXTURE_2D)
+    {
+        textureEnabled_ = enabled;
+    }
+    else if (capability == GL_LIGHTING)
+    {
+        lightingEnabled_ = enabled;
+        // Issue 4: Lighting toggle affects which shader is used
+        MarkUniformsDirty(DIRTY_LIGHTS);
+    }
+    else if (capability == GL_LIGHT0)
+    {
+        lights_[0].enabled = enabled;
+        MarkUniformsDirty(DIRTY_LIGHTS);
+    }
+    else if (capability == GL_LIGHT1)
+    {
+        lights_[1].enabled = enabled;
+        MarkUniformsDirty(DIRTY_LIGHTS);
+    }
+    else if (capability == GL_ALPHA_TEST)
+    {
+        alphaTestEnabled_ = enabled;
+        MarkUniformsDirty(DIRTY_ALPHA_TEST);
+    }
+    else if (capability == GL_COLOR_MATERIAL)
+    {
+        colorMaterialEnabled_ = enabled;
+        MarkUniformsDirty(DIRTY_COLOR_MATERIAL);
+    }
+    else if (capability >= GL_CLIP_PLANE0 && capability < GL_CLIP_PLANE0 + GL3_MAX_CLIP_PLANES)
+    {
+        clipPlanes_[capability - GL_CLIP_PLANE0].enabled = enabled;
+        MarkUniformsDirty(DIRTY_CLIP_PLANES);
+    }
+    else
+    {
+        // Pass through to GL for other states
+        if (rRenderState::Get().SetEnabled(capability, enabled))
+        {
+            if (enabled)
+                glEnable(capability);
+            else
+                glDisable(capability);
+        }
+    }
+}
+
+void gl3Renderer::BeginPrimitive(unsigned int mode)
+{
+    End(true);
+    batch_.Begin(mode);
+    batch_.Color(currentColor_[0], currentColor_[1], currentColor_[2], currentColor_[3]);
+}
+
+void gl3Renderer::BeginPrimitiveWithCollector(unsigned int mode)
+{
+    BeginPrimitive(mode);
+
+    // Route to geometry collector if active
+    if (rGeometryCollector::IsCollecting())
+    {
+        rGeometryCollector::BeginPrimitive(mode);
+        rGeometryCollector::SetColor(currentColor_[0], currentColor_[1],
+                                      currentColor_[2], currentColor_[3]);
+    }
+}
+
+int gl3Renderer::GetClientStateAttribLocation(int array)
+{
+    switch (array)
+    {
+    case GL_VERTEX_ARRAY:
+        return 0;
+    case GL_COLOR_ARRAY:
+        return 1;
+    case GL_TEXTURE_COORD_ARRAY:
+        return 2;
+    case GL_NORMAL_ARRAY:
+        return 3;
+    default:
+        return -1;
+    }
+}
+
+void gl3Renderer::SetClientStateArray(int array, bool enable)
+{
+    End(true);
+    int location = GetClientStateAttribLocation(array);
+    if (location >= 0)
+    {
+        if (enable)
+            glEnableVertexAttribArray(location);
+        else
+            glDisableVertexAttribArray(location);
+    }
+}
+
+void sr_gl3RendererInit()
+{
+    gl3Renderer* r = tNEW(gl3Renderer);
+    r->Init();
+}
+
+#endif // DEDICATED
