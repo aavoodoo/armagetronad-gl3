@@ -1069,6 +1069,16 @@ bool uMenuItemString::Event(SDL_Event &e){
     }
     // SDL3: SDL_TEXTINPUT → SDL_EVENT_TEXT_INPUT
     else if (e.type==SDL_EVENT_TEXT_INPUT) {
+        // Debug: log received text input
+        if (e.text.text) {
+            fprintf(stderr, "TEXT_INPUT: \"%s\" (len=%zu, bytes:", e.text.text, strlen(e.text.text));
+            for (size_t i = 0; i < strlen(e.text.text) && i < 8; ++i) {
+                fprintf(stderr, " %02x", (unsigned char)e.text.text[i]);
+            }
+            fprintf(stderr, ")\n");
+        } else {
+            fprintf(stderr, "TEXT_INPUT: NULL pointer!\n");
+        }
         ret = Insert(tString(e.text.text)); // just insert input text as utf8 string
     }
     // SDL3: SDL_TEXTEDITING → SDL_EVENT_TEXT_EDITING
@@ -1291,9 +1301,16 @@ void uAutoCompleter::ShowPossibilities(std::deque<tString> &results, tString &wo
 //! @param match      the string that will be inserted into the other one
 //! @return the new cursor position
 int uAutoCompleter::DoCompletion(tString &string, int pos, int len, tString &match) {
+    // Debug: log what's being inserted during completion
+    fprintf(stderr, "COMPLETION: match=\"%s\" (len=%d, bytes:", static_cast<const char*>(match), match.Len());
+    for (int i = 0; i < match.Len() && i < 32; ++i) {
+        fprintf(stderr, " %02x", (unsigned char)match[i]);
+    }
+    fprintf(stderr, ")\n");
+
     string.erase(pos-len, len);
     string.insert(pos-len, match);
-    return pos - len + match.size();
+    return pos - len + match.Len();
 }
 
 //! @param string     the string in which the completion should take place

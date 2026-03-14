@@ -58,6 +58,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "rFont.h"
 #include "rSysdep.h"
 #include "rViewport.h"
+#include "rShader.h"
 #include "eSound.h"
 #include "gLogo.h"
 #include "uInput.h"
@@ -462,25 +463,23 @@ bool gMoviepackManager::ActivateMoviepack()
         settingsFile.close();
 
         zipExtracted_ = true;
+    }
 
 #ifndef DEDICATED
-        // Reset logo texture so it reloads from moviepack path
+    // Reload all resources so moviepack assets take effect
+    // This applies to both ZIP and classic folder moviepacks
+    // Only reload if OpenGL context is available (sr_glOut)
+    if (sr_glOut)
+    {
         gLogo::ResetTexture();
-
-        // Unload all textures so they reload from moviepack paths
         rSurfaceCache::ClearCache();
         rITexture::UnloadAll();
-
-        // Clear model cache so they reload
         rModel::ClearCache();
-
-        // Unload sounds
         eLegacyWavData::UnloadAll();
-
-        // Reload font
         sr_ReloadFont();
-#endif
+        rShaderManager::Instance().Reload();
     }
+#endif
 
     // Update legacy flags for compatibility
     sg_moviepackInstalled = true;
@@ -502,8 +501,8 @@ void gMoviepackManager::DeactivateMoviepack()
     sg_moviepackUse = false;
 
 #ifndef DEDICATED
-    // If any moviepack was active, reload resources to restore defaults
-    if (hadMoviepackActive)
+    // If any moviepack was active and GL is available, reload resources to restore defaults
+    if (hadMoviepackActive && sr_glOut)
     {
         // Reset logo texture so it reloads from default path
         gLogo::ResetTexture();
@@ -520,6 +519,9 @@ void gMoviepackManager::DeactivateMoviepack()
 
         // Reload font
         sr_ReloadFont();
+
+        // Reload shaders to restore default shaders
+        rShaderManager::Instance().Reload();
     }
 #endif
 }

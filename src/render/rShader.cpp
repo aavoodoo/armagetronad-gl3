@@ -34,6 +34,9 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "tDirectories.h"
 #include "tError.h"
 
+// Forward declaration for moviepack check (defined in tron/gStuff.cpp)
+bool sg_MoviePack();
+
 #ifndef DEDICATED
 
 #include <fstream>
@@ -53,9 +56,40 @@ static const int MAX_INCLUDE_DEPTH = 16;
 // Read raw file content without preprocessing
 // Returns: file content on success, empty string if file not found
 // Issue 14: Check file existence explicitly to distinguish empty vs not-found
+// Moviepack support: When moviepack is active, checks moviepack/ prefix first
 static bool ReadRawShaderFile(const char* filename, std::string& outContent)
 {
     std::ifstream file;
+
+    // When moviepack is active, try moviepack/ prefix first for shader overrides
+    // Moviepack shaders are stored directly in moviepack/, not in moviepack/shaders/
+    // e.g., "shaders/uber.vert" -> "moviepack/uber.vert"
+    if (sg_MoviePack())
+    {
+        std::string filenameStr(filename);
+        std::string moviepackPath = "moviepack/";
+
+        // Strip the "shaders/" prefix if present - moviepack shaders go in moviepack root
+        const std::string shadersPrefix = "shaders/";
+        if (filenameStr.compare(0, shadersPrefix.length(), shadersPrefix) == 0)
+        {
+            moviepackPath += filenameStr.substr(shadersPrefix.length());
+        }
+        else
+        {
+            moviepackPath += filename;
+        }
+
+        if (tDirectories::Data().Open(file, moviepackPath.c_str()))
+        {
+            std::stringstream buffer;
+            buffer << file.rdbuf();
+            outContent = buffer.str();
+            return true;
+        }
+    }
+
+    // Standard path lookup
     if (tDirectories::Data().Open(file, filename))
     {
         std::stringstream buffer;
@@ -545,6 +579,13 @@ void rShaderManager::Clear()
 
 void rShaderManager::Reload()
 {
+    // Only reload if shaders were previously loaded (GL context exists)
+    // If not loaded yet, LoadAll() will be called later when GL is ready
+    if (!loaded_)
+    {
+        return;
+    }
+
     con << "Reloading shaders...\n";
     Clear();
     LoadAll();
