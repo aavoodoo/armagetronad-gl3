@@ -183,7 +183,9 @@ librender_a_SOURCES=${render_extra} render/rConsole.cpp render/rConsoleGraph.cpp
 	render/rEffectsRenderer.h render/rEffectsRenderer.cpp \
 	render/rCycleRenderer.h render/rCycleRenderer.cpp \
 	render/rHUDRenderer.h render/rHUDRenderer.cpp \
-	render/rFrameLifecycle.h render/rFrameLifecycle.cpp
+	render/rFrameLifecycle.h render/rFrameLifecycle.cpp \
+	render/rBloomRenderer.h render/rBloomRenderer.cpp \
+	render/rBloomShader.h
 
 libtron_a_SOURCES=tron/gAIBase.cpp tron/gAIBase.h tron/gAICharacter.cpp tron/gAICharacter.h tron/gArena.cpp tron/gArena.h\
 	tron/gArmagetron.cpp tron/gCamera.cpp tron/gCamera.h tron/gCycle.cpp tron/gCycle.h tron/gCycleMovement.cpp\

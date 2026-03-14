@@ -131,6 +131,8 @@ public:
         SHADER_MSDF,              // MSDF font shader (RGB distance field)
         SHADER_MTSDF,             // MTSDF font shader with outline support (RGBA)
         SHADER_SDF,               // Single-channel SDF font shader
+        SHADER_BLOOM_BLUR,        // Bloom blur shader (Gaussian blur pass)
+        SHADER_BLOOM_COMPOSITE,   // Bloom composite shader (additive blend)
         SHADER_COUNT
     };
 

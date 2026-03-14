@@ -1,6 +1,7 @@
 #include "eSoundMixer.h"
 #include "rScreen.h"
 #include "rZoneRenderer.h"
+#include "rBloomRenderer.h"
 #include "zShape.h"
 #include "gCycle.h"
 #include "gParser.h"
@@ -78,6 +79,52 @@ extern REAL sg_zoneAlpha, sg_zoneAlphaServer;
 #define sz_zoneAlpha       sg_zoneAlpha
 #define sz_zoneAlphaServer sg_zoneAlphaServer
 #endif
+
+//=============================================================================
+// Zone glow capture for bloom effect
+//=============================================================================
+
+#ifndef DEDICATED
+namespace
+{
+    // Track whether we're in the glow capture pass
+    static bool sg_inGlowPass = false;
+
+    // Begin glow capture for a zone render
+    // Returns true if glow capture is active and zone should render
+    bool BeginZoneGlow()
+    {
+        if (!sr_bloomEnabled)
+        {
+            return false;
+        }
+
+        rBloomRenderer& bloom = rBloomRenderer::Instance();
+        if (bloom.BeginGlowCapture())
+        {
+            sg_inGlowPass = true;
+            return true;
+        }
+        return false;
+    }
+
+    // End glow capture
+    void EndZoneGlow()
+    {
+        if (sg_inGlowPass)
+        {
+            rBloomRenderer::Instance().EndGlowCapture();
+            sg_inGlowPass = false;
+        }
+    }
+
+    // Check if we're in glow capture pass
+    bool IsInGlowPass()
+    {
+        return sg_inGlowPass;
+    }
+}
+#endif // DEDICATED
 
 #define lasttime_ lastTime
 
@@ -496,6 +543,16 @@ void zShapeCircle::Render(const eCamera * cam )
     if ( color_.a_ <= 0 )
         return;
 
+    // Bloom glow pass: render zone to glow FBO first, then render normally
+    // This dual-pass approach gives both the solid zone and the glow effect
+    if (!IsInGlowPass() && BeginZoneGlow())
+    {
+        // Render zone to glow FBO (recursive call while in glow pass)
+        Render(cam);
+        EndZoneGlow();
+        // Fall through to normal rendering below
+    }
+
     // Calculate common values needed for both rendering paths
     const REAL effectiveRadius = scale_.Evaluate(lasttime_ - referencetime_) *
                                  radius.Evaluate(lasttime_ - referencetime_);
@@ -872,6 +929,15 @@ void zShapePolygon::Render(const eCamera * cam )
     if ( color_.a_ <= 0 )
         return;
 
+    // Bloom glow pass: render zone to glow FBO first, then render normally
+    // This dual-pass approach gives both the solid zone and the glow effect
+    if (!IsInGlowPass() && BeginZoneGlow())
+    {
+        // Render zone to glow FBO (recursive call while in glow pass)
+        Render(cam);
+        EndZoneGlow();
+        // Fall through to normal rendering below
+    }
 
     ModelMatrix();
     PushMatrix();

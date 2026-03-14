@@ -28,6 +28,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "rShader.h"
 #include "rUberShader.h"
 #include "rMSDFShader.h"
+#include "rBloomShader.h"
 #include "tConfiguration.h"
 #include "tConsole.h"
 #include "tDirectories.h"
@@ -513,6 +514,22 @@ void rShaderManager::LoadAll()
         tERR_WARN("Failed to load SDF font shader");
     }
 
+    // Load bloom blur shader with embedded fallback
+    if (!LoadUberShaderWithFallback(shaders_[SHADER_BLOOM_BLUR],
+            "shaders/bloom_blur.vert", "shaders/bloom_blur.frag",
+            rBloomShader::blurVertexSource, rBloomShader::blurFragmentSource))
+    {
+        tERR_WARN("Failed to load bloom blur shader");
+    }
+
+    // Load bloom composite shader with embedded fallback
+    if (!LoadUberShaderWithFallback(shaders_[SHADER_BLOOM_COMPOSITE],
+            "shaders/bloom_composite.vert", "shaders/bloom_composite.frag",
+            rBloomShader::compositeVertexSource, rBloomShader::compositeFragmentSource))
+    {
+        tERR_WARN("Failed to load bloom composite shader");
+    }
+
     loaded_ = true;
 }
 
@@ -576,6 +593,15 @@ rShader* rShaderManager::Get(const char* name)
     else if (strcmp(name, "sdf") == 0)
     {
         return &shaders_[SHADER_SDF];
+    }
+    // Bloom shaders
+    else if (strcmp(name, "bloom_blur") == 0)
+    {
+        return &shaders_[SHADER_BLOOM_BLUR];
+    }
+    else if (strcmp(name, "bloom_composite") == 0)
+    {
+        return &shaders_[SHADER_BLOOM_COMPOSITE];
     }
 
     return nullptr;
