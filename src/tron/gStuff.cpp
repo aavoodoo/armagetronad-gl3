@@ -61,6 +61,7 @@ static tConfItem<bool> ump("MOVIEPACK",sg_moviepackUse);
 static nSettingItemWatched<REAL> su_doubleBindTimeoutConf( "DOUBLEBIND_TIME", su_doubleBindTimeout, nConfItemVersionWatcher::Group_Cheating, 7  );
 
 bool sg_MoviePack(){
+    // Check legacy flags - these are now managed by gMoviepackManager
     return sg_moviepackInstalled && sg_moviepackUse;
 }
 

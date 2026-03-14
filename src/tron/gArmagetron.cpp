@@ -26,6 +26,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 */
 
 #include "gStuff.h"
+#include "gMoviepack.h"
 #include "tSysTime.h"
 #include "tDirectories.h"
 #include "tLocale.h"
@@ -833,6 +834,9 @@ int main(int argc,char **argv){
                     sg_moviepackInstalled=true;
                 }
             }
+
+            // Scan for available moviepacks (legacy folder + zip files)
+            gMoviepackManager::Get().ScanMoviepacks();
 
 #ifndef DEDICATED
             sr_glOut=1;

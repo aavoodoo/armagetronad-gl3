@@ -27,6 +27,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 #include "eEventNotification.h"
 #include "gStuff.h"
+#include "gMoviepack.h"
 #include "eSoundMixer.h"
 #include "eGrid.h"
 #include "eTeam.h"
@@ -133,6 +134,11 @@ tCONFIG_ENUM( gGameType );
 tCONFIG_ENUM( gFinishType );
 
 static tCONTROLLED_PTR(gGame) sg_currentGame;
+
+bool sg_GameRunning()
+{
+    return bool(sg_currentGame);
+}
 
 // extra round pause time
 static REAL sg_extraRoundTime = 0.0f;
@@ -2571,9 +2577,15 @@ void MainMenu(bool ingame){
 
 
 
+#ifndef DEDICATED
+    // Moviepack selection menu (replaces old toggle)
+    gMoviepackMenuItem mp(&misc);
+#else
+    // Dedicated server doesn't need moviepack selection
     uMenuItemToggle mp
     (&misc,"$misc_moviepack_text",
      "$misc_moviepack_help",sg_moviepackUse);
+#endif
 
 
     uMenuItemSubmenu misc_sm

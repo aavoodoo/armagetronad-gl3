@@ -92,6 +92,18 @@ static rFileTexture mp_floor_b(rTextureGroups::TEX_FLOOR,"moviepack/floor_b.png"
 rFileTexture ArmageTron_floor(rTextureGroups::TEX_FLOOR,"textures/floor.png",1,1);
 rFileTexture ArmageTron_mp_floor(rTextureGroups::TEX_FLOOR,"moviepack/floor.png",1,1);
 
+// Reset moviepack floor textures (for moviepack switching)
+void gFloor_ResetTextures()
+{
+    mp_floor_a.Unload();
+    mp_floor_b.Unload();
+    ArmageTron_mp_floor.Unload();
+    // Also unload regular floor textures so they reload properly when switching to "None"
+    floor_a.Unload();
+    floor_b.Unload();
+    ArmageTron_floor.Unload();
+}
+
 class gFloor: public eFloor{
 public:
     gFloor(){};

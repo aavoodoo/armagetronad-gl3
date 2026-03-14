@@ -274,3 +274,13 @@ gLogo::~gLogo()
         tDESTROY(sg_LogoMPTitle);
     }
 }
+
+void gLogo::ResetTexture()
+{
+    if (sg_LogoMPTitle)
+    {
+        tDESTROY(sg_LogoMPTitle);
+        sg_LogoMPTitle = NULL;
+    }
+    sg_DisplayStatus = -1;
+}

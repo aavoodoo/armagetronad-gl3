@@ -814,6 +814,13 @@ moviepack_wall_stretch_help	The distance of the vertical lines on the moviepack 
 moviepack_rim_wall_stretch_x_help  Extension of one square of rim wall texture in the horizontal direction for the moviepack
 moviepack_rim_wall_stretch_y_help  Extension of the rim wall texture in the vertical direction for the moviepack
 
+#moviepack selection
+moviepack_none				None
+moviepack_classic			Classic Moviepack
+moviepack_extract_failed	Failed to extract moviepack: $1
+moviepack_invalid			Invalid moviepack (missing settings.cfg): $1
+moviepack_game_running		Cannot change moviepack during gameplay. Exit the game first.
+
 #detail settings
 swapoptimize_text           Optimize Swap for:
 swapoptimize_help           Determines the algorithm used on buffer swaps and syncs.
@@ -2009,7 +2016,7 @@ misc_textout_text		Text Output:
 misc_textout_help		Toggles the display of text messages (chat, status info...) on the screen. Forced on for network games.
 
 misc_moviepack_text		Moviepack:
-misc_moviepack_help		If this is enabled and the moviepack is installed, \g will display more movie-like graphics.
+misc_moviepack_help		Select a moviepack to use movie-like graphics. Choose None to use the default graphics.
 
 misc_initial_menu_title Redo First Setup
 misc_initial_menu_help Restarts the first setup menu where you can select color and keyboard layout templates.
