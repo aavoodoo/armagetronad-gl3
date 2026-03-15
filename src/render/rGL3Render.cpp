@@ -32,6 +32,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "rGL3Render.h"
 #include "rRenderState.h"
 #include "rScreen.h"
+#include "tSysTime.h"
 #include "rGL.h"
 #include "rGeometryCollector.h"
 #include "tMemManager.h"
@@ -162,6 +163,20 @@ void gl3Renderer::PrepareForDraw()
         ClearUniformDirty(DIRTY_TEX_MATRIX);
     }
 
+    // Time uniform for animated shaders (always update - cheap)
+    float newTime = static_cast<float>(tSysTimeFloat());
+    shader->SetUniform("uTime", newTime);
+    shader->SetUniform("uResolution", static_cast<float>(sr_screenWidth),
+                       static_cast<float>(sr_screenHeight));
+
+    // Render context uniform for conditional shader effects
+    // 0=Unknown, 1=Menu, 2=Game3D, 3=HUD
+    shader->SetUniform("uRenderContext", static_cast<int>(renderContext_));
+
+    // Arena bounds for floor shader centering
+    shader->SetUniform("uArenaBoundsLow", arenaBoundsLow_[0], arenaBoundsLow_[1]);
+    shader->SetUniform("uArenaBoundsHigh", arenaBoundsHigh_[0], arenaBoundsHigh_[1]);
+
     // Set texture sampler when texturing is enabled
     if (textureEnabled_)
     {
@@ -238,6 +253,19 @@ void gl3Renderer::SetTextureEnabled(bool enabled)
 void gl3Renderer::SetLightingEnabled(bool enabled)
 {
     lightingEnabled_ = enabled;
+}
+
+void gl3Renderer::SetRenderContext(rRenderContext context)
+{
+    renderContext_ = context;
+}
+
+void gl3Renderer::SetArenaBounds(float lowX, float lowY, float highX, float highY)
+{
+    arenaBoundsLow_[0] = lowX;
+    arenaBoundsLow_[1] = lowY;
+    arenaBoundsHigh_[0] = highX;
+    arenaBoundsHigh_[1] = highY;
 }
 
 void gl3Renderer::GetMVPMatrix(float* mvp)
@@ -1259,6 +1287,44 @@ void sr_gl3RendererInit()
 {
     gl3Renderer* r = tNEW(gl3Renderer);
     r->Init();
+}
+
+// Global render context - used when renderer pointer isn't easily accessible
+static rRenderContext s_currentRenderContext = rRenderContext::Unknown;
+
+void sr_SetRenderContext(rRenderContext context)
+{
+    s_currentRenderContext = context;
+
+    // Also set on the gl3Renderer if it's active
+    extern rRenderer* renderer;
+    if (renderer)
+    {
+        gl3Renderer* gl3r = dynamic_cast<gl3Renderer*>(renderer);
+        if (gl3r)
+        {
+            gl3r->SetRenderContext(context);
+        }
+    }
+}
+
+rRenderContext sr_GetRenderContext()
+{
+    return s_currentRenderContext;
+}
+
+void sr_SetArenaBounds(float lowX, float lowY, float highX, float highY)
+{
+    // Set arena bounds on the gl3Renderer if it's active
+    extern rRenderer* renderer;
+    if (renderer)
+    {
+        gl3Renderer* gl3r = dynamic_cast<gl3Renderer*>(renderer);
+        if (gl3r)
+        {
+            gl3r->SetArenaBounds(lowX, lowY, highX, highY);
+        }
+    }
 }
 
 #endif // DEDICATED

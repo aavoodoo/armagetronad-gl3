@@ -70,6 +70,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #define DONTDOIT
 #include "rRender.h"
 #include "rRenderConfig.h"
+#include "rGL3Render.h"
 #include "rStaticMesh.h"
 #include "rGeometryCollector.h"
 #include "rWallGeometryCollector.h"
@@ -4514,6 +4515,9 @@ void gCycleWallsRenderCache::RenderAllNew( eCamera const * camera, gCycle * cycl
 }
 
 void gCycle::Render(const eCamera *cam){
+    // Set render context for cycles
+    sr_SetRenderContext(rRenderContext::Game3D_Cycles);
+
     /*
     // for use when there's rendering problems on one specific occasion
     static int counter = 0;

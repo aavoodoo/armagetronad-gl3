@@ -42,6 +42,25 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 //! Maximum number of lights supported
 static const int GL3_MAX_LIGHTS = 2;
 
+//! Render context for shader effects
+//! Shaders can use this to apply effects only in appropriate contexts
+//! More specific contexts allow fine-grained control over effects
+enum class rRenderContext
+{
+    Unknown = 0,       //!< Default/unknown context
+    TitleScreen = 1,   //!< Title screen/logo
+    Menu = 2,          //!< Menu screens, UI
+    Game3D = 3,        //!< In-game 3D world (generic fallback)
+    Game3D_Sky = 4,    //!< Sky/background
+    Game3D_Floor = 5,  //!< Arena floor
+    Game3D_RimWalls = 6,  //!< Arena rim walls
+    Game3D_PlayerWalls = 7,  //!< Player cycle walls/trails
+    Game3D_Cycles = 8,    //!< Player cycles
+    Game3D_Zones = 9,     //!< Win zones, death zones, etc.
+    Game3D_Effects = 10,  //!< Sparks, explosions, effects
+    HUD = 11           //!< In-game HUD overlay
+};
+
 //! GL3 renderer using shaders and VBOs
 class gl3Renderer : public rRenderer
 {
@@ -61,6 +80,18 @@ public:
 
     //! Set lighting enabled state for VBO rendering
     virtual void SetLightingEnabled(bool enabled) override;
+
+    //! Set render context for shader effects
+    //! Shaders use this to conditionally apply effects (e.g., only in-game)
+    void SetRenderContext(rRenderContext context);
+
+    //! Get current render context
+    rRenderContext GetRenderContext() const { return renderContext_; }
+
+    //! Set arena bounds for shader effects (floor centering, etc.)
+    //! @param lowX, lowY Lower-left corner of arena
+    //! @param highX, highY Upper-right corner of arena
+    void SetArenaBounds(float lowX, float lowY, float highX, float highY);
 
     // Vertex operations
     virtual void Vertex(REAL x, REAL y) override;
@@ -267,6 +298,13 @@ private:
     // Current color
     float currentColor_[4];
 
+    // Render context for shader effects
+    rRenderContext renderContext_ = rRenderContext::Unknown;
+
+    // Arena bounds for shader effects (floor centering)
+    float arenaBoundsLow_[2] = {0.0f, 0.0f};
+    float arenaBoundsHigh_[2] = {0.0f, 0.0f};
+
     // Shader management
     bool shadersLoaded_;
 
@@ -330,6 +368,18 @@ private:
 
 //! Initialize GL3 renderer
 void sr_gl3RendererInit();
+
+//! Set the current render context for shader effects
+//! Call this before rendering to indicate what type of content is being rendered
+void sr_SetRenderContext(rRenderContext context);
+
+//! Get the current render context
+rRenderContext sr_GetRenderContext();
+
+//! Set arena bounds for shader effects
+//! @param lowX, lowY Lower-left corner of arena
+//! @param highX, highY Upper-right corner of arena
+void sr_SetArenaBounds(float lowX, float lowY, float highX, float highY);
 
 //! RAII guard for GL attribute stack (exception-safe PushAttrib/PopAttrib)
 //! Usage:

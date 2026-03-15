@@ -48,6 +48,7 @@ static tSettingItem<REAL> f_m("FLOOR_MIRROR_INT",sr_floorMirror_strength);
 #include "rScreen.h"
 #include "rRender.h"
 #include "rSkyFloorRenderer.h"
+#include "rGL3Render.h"
 #include "eWall.h"
 #include "eAdvWall.h"
 #include "eFloor.h"
@@ -370,6 +371,9 @@ void eGrid::display_simple( eCamera* cam, int viewer,bool floor,
     eCoord camPos = cam->CameraGlancePos(); 
     // eWallRim::Bound( camPos, 10 );
 
+    // Set render context for sky
+    sr_SetRenderContext(rRenderContext::Game3D_Sky);
+
     if (sr_upperSky || se_BlackSky()){
         if (se_BlackSky()){
             // Use batched rendering if enabled
@@ -414,6 +418,14 @@ void eGrid::display_simple( eCamera* cam, int viewer,bool floor,
     }
 
     if (floor){
+        // Set render context for floor
+        sr_SetRenderContext(rRenderContext::Game3D_Floor);
+
+        // Set arena bounds for shader effects (floor centering)
+        const tRectangle& bounds = eWallRim::GetBounds();
+        sr_SetArenaBounds(bounds.GetLow().x, bounds.GetLow().y,
+                          bounds.GetHigh().x, bounds.GetHigh().y);
+
         sr_DepthOffset(false);
 
         su_FetchAndStoreSDLInput();
@@ -532,8 +544,11 @@ void eGrid::display_simple( eCamera* cam, int viewer,bool floor,
 
     if(eWalls){
         {
+            // Set render context for rim walls
+            sr_SetRenderContext(rRenderContext::Game3D_RimWalls);
+
             su_FetchAndStoreSDLInput();
-    
+
             eWallRim::RenderAll( cam );
         }
 
@@ -608,7 +623,12 @@ void eGrid::display_simple( eCamera* cam, int viewer,bool floor,
     sr_CheckGLError();
 
     if (gameObjects)
+    {
+        // Set render context for game objects (cycles, walls, etc.)
+        // Note: This is a generic context; specific object rendering may set more specific contexts
+        sr_SetRenderContext(rRenderContext::Game3D);
         eGameObject::RenderAll(this, cam);
+    }
 
     eDebugLine::Render();
 #ifdef DEBUG

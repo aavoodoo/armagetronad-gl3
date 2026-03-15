@@ -4,6 +4,15 @@
 uniform bool uUseLighting;
 uniform bool uUseTexture;
 
+// Animation uniforms (Shadertoy-style)
+uniform float uTime;
+uniform vec2 uResolution;
+
+// Render context - identifies what's being rendered
+// 0=Unknown, 1=TitleScreen, 2=Menu, 3=Game3D (generic),
+// 4=Sky, 5=Floor, 6=RimWalls, 7=PlayerWalls, 8=Cycles, 9=Zones, 10=Effects, 11=HUD
+uniform int uRenderContext;
+
 // Matrices
 uniform mat4 uMVP;
 uniform mat4 uModelView;        // For eye-space transforms (clip planes, lighting)

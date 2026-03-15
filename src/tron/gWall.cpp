@@ -39,6 +39,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "gGame.h"
 #include "rScreen.h"
 #include "rRender.h"
+#include "rGL3Render.h"
 #include "eCamera.h"
 #include "tConfiguration.h"
 #include "gExplosion.h"
@@ -876,6 +877,9 @@ bool sg_simpleTrail = false;
 static tConfItem< bool > sgc_simpleTrail( "SIMPLE_TRAIL", sg_simpleTrail );
 
 void gNetPlayerWall::RenderList(bool list, gWallRenderMode renderMode, rWallGeometryCollector* collector ){
+    // Set render context for player walls (cycle trails)
+    sr_SetRenderContext(rRenderContext::Game3D_PlayerWalls);
+
     if ( !cycle_ )
     {
         return;

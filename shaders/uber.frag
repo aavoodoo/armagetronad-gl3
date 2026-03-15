@@ -9,6 +9,15 @@ uniform bool uAlphaTest;
 uniform float uAlphaRef;
 uniform int uAlphaFunc;
 
+// Animation uniforms (Shadertoy-style)
+uniform float uTime;
+uniform vec2 uResolution;
+
+// Render context - identifies what's being rendered
+// 0=Unknown, 1=TitleScreen, 2=Menu, 3=Game3D (generic),
+// 4=Sky, 5=Floor, 6=RimWalls, 7=PlayerWalls, 8=Cycles, 9=Zones, 10=Effects, 11=HUD
+uniform int uRenderContext;
+
 // Clip plane uniforms (up to 8 planes for circular map widget)
 // Clip planes are in eye space (after modelview transform)
 uniform vec4 uClipPlane0;

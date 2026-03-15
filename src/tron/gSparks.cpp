@@ -28,6 +28,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "gSparks.h"
 #include "eTimer.h"
 #include "rRender.h"
+#include "rGL3Render.h"
 #include "rEffectsRenderer.h"
 #include "tRandom.h"
 
@@ -158,6 +159,9 @@ void gSpark::Kill(){createTime=lastTime-100000;}
 
 #ifndef DEDICATED
 void gSpark::Render(const eCamera *cam){
+    // Set render context for effects
+    sr_SetRenderContext(rRenderContext::Game3D_Effects);
+
 #ifndef USEPARTICLES
     // Batched rendering path using rRenderQueue
     if (sr_useBatchedEffects)

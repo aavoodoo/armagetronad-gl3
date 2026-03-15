@@ -40,6 +40,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "nConfig.h"
 #include "tString.h"
 #include "rScreen.h"
+#include "rGL3Render.h"
 #include "eSoundMixer.h"
 #include "eLadderLog.h"
 
@@ -449,6 +450,9 @@ static nSettingItem< REAL > sg_zoneAlphaConfServer( "ZONE_ALPHA_SERVER", sg_zone
 void gZone::Render( const eCamera * cam )
 {
 #ifndef DEDICATED
+    // Set render context for zones
+    sr_SetRenderContext(rRenderContext::Game3D_Zones);
+
     if ( sg_zoneSegLength <= 0 )
         sg_zoneSegLength = .5;
     if ( sg_zoneSegments < 1 )

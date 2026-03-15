@@ -28,6 +28,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "gExplosion.h"
 #include "rModel.h"
 #include "rRender.h"
+#include "rGL3Render.h"
 #include "rEffectsRenderer.h"
 #include "tInitExit.h"
 #include "gWall.h"
@@ -420,6 +421,9 @@ bool sg_crashExplosionHud = true;
 
 #ifndef DEDICATED
 void gExplosion::Render(const eCamera *cam){
+    // Set render context for effects
+    sr_SetRenderContext(rRenderContext::Game3D_Effects);
+
 #ifdef USEPARTICLES
     // Particle rendering not implemented in GL3
 #else
