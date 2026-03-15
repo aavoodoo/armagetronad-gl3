@@ -293,13 +293,6 @@ public:
             uInput * pNewInput = su_NewInput( persistentID, displayID );
             sdl_keys[i] = pNewInput;
 
-            // Debug: Log registered key names
-            if (i < 100 || (i >= 224 && i <= 232))  // First 100 keys + modifier keys
-            {
-                fprintf(stderr, "KEY[%3d]: persistent=\"%s\" display=\"%s\"\n",
-                        i, static_cast<const char*>(persistentID), static_cast<const char*>(displayID));
-            }
-
             // store in alternative map
             if(alternativePersistentID != persistentID)
                 su_alternativeInputMap[ alternativePersistentID ] = pNewInput;
@@ -446,10 +439,6 @@ public:
         {
             // try to fetch the uInput belonging to the id
             uInput * input = su_GetInput( id );
-
-            // Debug: Log key lookup attempts
-            fprintf(stderr, "CONFIG LOOKUP: id=\"%s\" -> %s\n",
-                    id.c_str(), input ? "FOUND" : "NOT FOUND");
 
             if ( !input )
             {
