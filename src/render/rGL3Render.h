@@ -286,8 +286,8 @@ private:
     };
     MaterialState material_;
 
-    // Clip plane state (up to 8 planes for circular map widget)
-    static const int GL3_MAX_CLIP_PLANES = 8;
+    // Clip plane state (up to 6 planes for hexagonal map widget)
+    static const int GL3_MAX_CLIP_PLANES = 6;
     struct ClipPlaneState
     {
         float equation[4] = {0.0f, 0.0f, 0.0f, 0.0f};

@@ -378,7 +378,7 @@ void uMenu::OnEnter(){
                           ,text_height*titlefac,
                           title,sr_fontMenuTitle,0);
 
-            RenderDisableState(GL_TEXTURE_2D);
+            RenderDisableState(rCapability::Texture2D);
             //glDisable(GL_TEXTURE);
             Color(1,.2,.2,.5);
             if (YPos(0)<menuBot+smallborder && (int(tSysTimeFloat()))%2)
@@ -1849,8 +1849,8 @@ void uAnimationPlayer::Render( tRectangle & drawArea )
     REAL xh = drawArea.GetHigh().x;
     REAL yh = drawArea.GetHigh().y;
 
-    RenderEnableState(GL_ALPHA_TEST);
-    RenderDisableState(GL_BLEND);
+    RenderEnableState(rCapability::AlphaTest);
+    RenderDisableState(rCapability::Blend);
     for( std::vector< rITexture * >::iterator iter = textures_.begin();
          iter != textures_.end(); ++iter )
     {
@@ -1860,12 +1860,12 @@ void uAnimationPlayer::Render( tRectangle & drawArea )
         bool end = ( iter+1 == textures_.end() );
         if ( end )
         {
-            RenderAlphaFunc(GL_GREATER,1-completion);
+            RenderAlphaFunc(rCompareFunc::Greater,1-completion);
 
         }
         else
         {
-            RenderAlphaFunc(GL_GREATER,0);
+            RenderAlphaFunc(rCompareFunc::Greater,0);
         }
 
         Color(1,1,1);
@@ -1880,7 +1880,7 @@ void uAnimationPlayer::Render( tRectangle & drawArea )
         Vertex(xh,yl);
         RenderEnd();
     }
-    RenderAlphaFunc(GL_GREATER,0);
+    RenderAlphaFunc(rCompareFunc::Greater,0);
 }
 
 #endif

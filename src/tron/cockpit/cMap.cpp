@@ -75,14 +75,14 @@ void Map::ClipperRect::Begin(Map &map, tCoord const &e1, tCoord const &e2) {
     GLdouble pl1[4] = {-1.0, 0.0, 0.0, e2.x };
     GLdouble pl2[4] = {0.0, 1.0, 0.0, -e1.y };
     GLdouble pl3[4] = {0.0, -1.0, 0.0, e2.y };
-    RenderClipPlane(GL_CLIP_PLANE0, pl0);
-    RenderEnableState(GL_CLIP_PLANE0);
-    RenderClipPlane(GL_CLIP_PLANE1, pl1);
-    RenderEnableState(GL_CLIP_PLANE1);
-    RenderClipPlane(GL_CLIP_PLANE2, pl2);
-    RenderEnableState(GL_CLIP_PLANE2);
-    RenderClipPlane(GL_CLIP_PLANE3, pl3);
-    RenderEnableState(GL_CLIP_PLANE3);
+    RenderClipPlane(0, pl0);
+    RenderEnableClipPlane(0);
+    RenderClipPlane(1, pl1);
+    RenderEnableClipPlane(1);
+    RenderClipPlane(2, pl2);
+    RenderEnableClipPlane(2);
+    RenderClipPlane(3, pl3);
+    RenderEnableClipPlane(3);
 
     // Add frame ...
     map.m_foreground.BeginDraw();
@@ -99,15 +99,18 @@ void Map::ClipperRect::Begin(Map &map, tCoord const &e1, tCoord const &e2) {
 }
 
 void Map::ClipperRect::End() {
-    RenderDisableState(GL_CLIP_PLANE0);
-    RenderDisableState(GL_CLIP_PLANE1);
-    RenderDisableState(GL_CLIP_PLANE2);
-    RenderDisableState(GL_CLIP_PLANE3);
+    RenderDisableClipPlane(0);
+    RenderDisableClipPlane(1);
+    RenderDisableClipPlane(2);
+    RenderDisableClipPlane(3);
 }
 
 Map::ClipperCircle::ClipperCircle() {
-    RenderGetIntegerv(GL_MAX_CLIP_PLANES, (GLint *)(&m_edges));
-    if(m_edges > 20) {
+    m_edges = RenderGetMaxClipPlanes();
+    // Clamp to valid range: minimum 3 (triangle), maximum 20
+    if(m_edges < 3) {
+        m_edges = 3;
+    } else if(m_edges > 20) {
         m_edges = 20;
     }
 }
@@ -122,8 +125,8 @@ void Map::ClipperCircle::Clip(int i, tCoord const &u, tCoord const &v) {
     if(u.x == v.x) {
         GLdouble factor = (u.y>v.y) ? 1 : -1;
         GLdouble pl[4] = {factor*1.0, 0.0, 0.0, -factor*v.x };
-        RenderClipPlane(GL_CLIP_PLANE0+i, pl);
-        RenderEnableState(GL_CLIP_PLANE0+i);
+        RenderClipPlane(i, pl);
+        RenderEnableClipPlane(i);
     } else {
         GLdouble factor = (u.x<v.x) ? -1 : 1;
         GLdouble a = (v.y-u.y)/(v.x-u.x);
@@ -133,8 +136,8 @@ void Map::ClipperCircle::Clip(int i, tCoord const &u, tCoord const &v) {
                              0.,
                              factor*-(u.y-a*u.x)
                          };
-        RenderClipPlane(GL_CLIP_PLANE0+i, pl);
-        RenderEnableState(GL_CLIP_PLANE0+i);
+        RenderClipPlane(i, pl);
+        RenderEnableClipPlane(i);
     }
 }
 void Map::ClipperCircle::Begin(Map &map, tCoord const &e1, tCoord const &e2) {
@@ -152,7 +155,7 @@ void Map::ClipperCircle::Begin(Map &map, tCoord const &e1, tCoord const &e2) {
         map.m_background.DrawPoint(next);
     }
 	RenderEnd();
-	RenderDisableState(GL_TEXTURE_2D);
+	RenderDisableState(rCapability::Texture2D);
     tCoord last = centre + tCoord(ab.x, 0);
 	map.m_foreground.SetGradientEdges(centre - ab, centre + ab);
 	map.m_foreground.BeginDraw();
@@ -168,11 +171,11 @@ void Map::ClipperCircle::Begin(Map &map, tCoord const &e1, tCoord const &e2) {
         Clip(i, last, next);
         last = next;
     }
-	RenderDisableState(GL_TEXTURE_2D);
+	RenderDisableState(rCapability::Texture2D);
 }
 void Map::ClipperCircle::End() {
     for(int i = 0; i < m_edges; ++i) {
-        RenderDisableState(GL_CLIP_PLANE0 + i); //according to the documentation you're allowed to do that
+        RenderDisableClipPlane(i); //according to the documentation you're allowed to do that
     }
 }
 
@@ -245,10 +248,10 @@ void Map::Render() {
     IdentityMatrix();
     ModelMatrix();
     IdentityMatrix();
-    RenderDisableState(GL_TEXTURE_2D);
-    RenderDisableState(GL_LIGHTING);
-    RenderDisableState(GL_LINE_SMOOTH);
-    RenderHint (GL_LINE_SMOOTH_HINT, GL_FASTEST);
+    RenderDisableState(rCapability::Texture2D);
+    RenderDisableState(rCapability::Lighting);
+    RenderDisableState(rCapability::LineSmooth);
+    RenderHint(rHintTarget::LineSmoothHint, rHintMode::Fastest);
     DrawMap(true, true,
             5.5, 0.,
             m_position.x-m_size.x, m_position.y-m_size.y, 2.*m_size.x, 2.*m_size.y,
@@ -412,7 +415,7 @@ void Map::DrawRimWalls( tList<eWallRim> &list ) {
         m_background.DrawPoint(se_rimWallRubberBand.front());
         RenderEnd();
     }
-    RenderDisableState(GL_TEXTURE_2D);
+    RenderDisableState(rCapability::Texture2D);
     Color(1, 1, 1, .5);
     BeginLines();
     {

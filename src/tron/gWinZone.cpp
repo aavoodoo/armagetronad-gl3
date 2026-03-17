@@ -502,13 +502,13 @@ void gZone::Render( const eCamera * cam )
     color_.Apply();
 
     {
-        RenderDisableState(GL_LIGHT0);
-        RenderDisableState(GL_LIGHT1);
-        RenderDisableState(GL_LIGHTING);
-        RenderDisableState(GL_CULL_FACE);
+        RenderDisableState(rCapability::Light0);
+        RenderDisableState(rCapability::Light1);
+        RenderDisableState(rCapability::Lighting);
+        RenderDisableState(rCapability::CullFace);
         RenderDepthMask(false);
-        RenderBlendFunc( GL_SRC_ALPHA, GL_ONE );
-        RenderDisableState(GL_TEXTURE_2D);
+        RenderBlendFunc( rBlendFactor::SrcAlpha, rBlendFactor::One );
+        RenderDisableState(rCapability::Texture2D);
 
         if ( useAlpha )
             BeginQuads();
@@ -544,7 +544,7 @@ void gZone::Render( const eCamera * cam )
         RenderEnd();
 
         sr_DepthOffset(false);
-        RenderBlendFunc( GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA );
+        RenderBlendFunc( rBlendFactor::SrcAlpha, rBlendFactor::OneMinusSrcAlpha );
         RenderDepthMask(true);
     }
 
@@ -591,7 +591,7 @@ void gZone::Render2D(tCoord) const {
 
     RenderEnd();
 
-    RenderBlendFunc( GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA );
+    RenderBlendFunc( rBlendFactor::SrcAlpha, rBlendFactor::OneMinusSrcAlpha );
     RenderDepthMask(true);
 
     PopMatrix();

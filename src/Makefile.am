@@ -147,8 +147,9 @@ endif
 
 librender_a_SOURCES=${render_extra} render/rConsole.cpp render/rConsoleGraph.cpp render/rConsole.h render/rFont.cpp\
 	render/rFont.h render/rGL.cpp render/rGL.h render/rGLEW.h render/rModel.cpp render/rModel.h render/rRender.cpp\
-	render/rRender.h render/rScreen.cpp render/rScreen.h render/rSDL.h render/rSysdep.cpp render/rSysdep.h\
-	render/rTexture.cpp render/rTexture.h render/rViewport.cpp render/rViewport.h render/rColor.h render/rGradient.cpp render/rGradient.h \
+	render/rRender.h render/rRenderEnums.h render/rRenderEnums.cpp render/rScreen.cpp render/rScreen.h render/rSDL.h render/rSysdep.cpp render/rSysdep.h\
+	render/rTexture.cpp render/rTexture.h render/rRawPixelTexture.h render/rRawPixelTexture.cpp \
+	render/rViewport.cpp render/rViewport.h render/rColor.h render/rGradient.cpp render/rGradient.h \
 	render/rTextureRenderTarget.cpp render/rTextureRenderTarget.h render/rGLuintObject.cpp render/rGLuintObject.h \
 	render/rWindow.h render/rWindow.cpp render/rGLContext.h \
 	render/rWindowSDL.h render/rWindowSDL.cpp render/rWindowNull.h \

@@ -362,8 +362,8 @@ tHeapBase *eHalfEdge::Heap() const
 void ePath::Render()  // renders the last found path
 {
 #ifndef DEDICATED
-    RenderDisableState(GL_TEXTURE_2D);
-    RenderDisableState(GL_LIGHTING);
+    RenderDisableState(rCapability::Texture2D);
+    RenderDisableState(rCapability::Lighting);
 
     Color(1,0,0,1);
 

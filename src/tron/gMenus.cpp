@@ -176,9 +176,6 @@ static tConfItem<bool> po("PREDICT_OBJECTS",sr_predictObjects);
 static tConfItem<bool> t32("TEXTURES_HI",sr_texturesTruecolor);
 
 static tConfItem<bool> kwa("KEEP_WINDOW_ACTIVE",sr_keepWindowActive);
-#ifdef USE_HEADLIGHT
-static tConfItem<bool> chl("HEADLIGHT",headlights);
-#endif
 
 #ifndef SDL_OPENGL
 #ifndef DIRTY
@@ -770,12 +767,6 @@ static uMenuItemToggle ls2
 uMenuItemToggle fps2
 (&screen_menu_prefs,"$misc_fps_text",
  "$misc_fps_help",sr_FPSOut);
-
-#ifdef USE_HEADLIGHT
-static uMenuItemToggle uchl(&screen_menu_prefs,"$pref_headlight_text","$pref_headlight_help",
-                            headlights);
-#endif
-
 
 static uMenuItemToggle ws2
 (&screen_menu_prefs,"$pref_skymove_text",

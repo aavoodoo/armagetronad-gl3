@@ -620,14 +620,14 @@ void zShapeCircle::Render(const eCamera * cam )
     ModelMatrix();
     PushMatrix();
 
-    RenderDisableState(GL_LIGHT0);
-    RenderDisableState(GL_LIGHT1);
-    RenderDisableState(GL_LIGHTING);
-    RenderDisableState(GL_CULL_FACE);
-    RenderBlendFunc( GL_SRC_ALPHA, GL_ONE );
+    RenderDisableState(rCapability::Light0);
+    RenderDisableState(rCapability::Light1);
+    RenderDisableState(rCapability::Lighting);
+    RenderDisableState(rCapability::CullFace);
+    RenderBlendFunc( rBlendFactor::SrcAlpha, rBlendFactor::One );
 
     //glDisable(GL_TEXTURE);
-    RenderDisableState(GL_TEXTURE_2D);
+    RenderDisableState(rCapability::Texture2D);
 
     //	TranslateMatrix(pos.x,pos.y,0);
 
@@ -700,7 +700,7 @@ void zShapeCircle::Render(const eCamera * cam )
 
     RenderEnd();
 
-    RenderBlendFunc( GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA );
+    RenderBlendFunc( rBlendFactor::SrcAlpha, rBlendFactor::OneMinusSrcAlpha );
     RenderDepthMask(true);
 
     PopMatrix();
@@ -942,14 +942,14 @@ void zShapePolygon::Render(const eCamera * cam )
     ModelMatrix();
     PushMatrix();
 
-    RenderDisableState(GL_LIGHT0);
-    RenderDisableState(GL_LIGHT1);
-    RenderDisableState(GL_LIGHTING);
-    RenderDisableState(GL_CULL_FACE);
-    RenderBlendFunc( GL_SRC_ALPHA, GL_ONE );
+    RenderDisableState(rCapability::Light0);
+    RenderDisableState(rCapability::Light1);
+    RenderDisableState(rCapability::Lighting);
+    RenderDisableState(rCapability::CullFace);
+    RenderBlendFunc( rBlendFactor::SrcAlpha, rBlendFactor::One );
 
     //glDisable(GL_TEXTURE);
-    RenderDisableState(GL_TEXTURE_2D);
+    RenderDisableState(rCapability::Texture2D);
 
     //    MultMatrix(m);
 
@@ -1007,7 +1007,7 @@ void zShapePolygon::Render(const eCamera * cam )
 
         RenderEnd();
 
-        RenderBlendFunc( GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA );
+        RenderBlendFunc( rBlendFactor::SrcAlpha, rBlendFactor::OneMinusSrcAlpha );
         RenderDepthMask(true);
     }
     PopMatrix();

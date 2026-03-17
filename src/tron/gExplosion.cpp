@@ -467,15 +467,15 @@ void gExplosion::Render(const eCamera *cam){
         TranslateMatrix(pos.x,pos.y,0.05);
 
         //glDisable(GL_TEXTURE);
-        RenderDisableState(GL_TEXTURE_2D);
+        RenderDisableState(rCapability::Texture2D);
 
         // Disable depth test and writing for transparent explosion effect
-        RenderDisableState(GL_DEPTH_TEST);
+        RenderDisableState(rCapability::DepthTest);
         RenderDepthMask(false);
 
         // Ensure blending is enabled for alpha fade
-        RenderEnableState(GL_BLEND);
-        RenderBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        RenderEnableState(rCapability::Blend);
+        RenderBlendFunc(rBlendFactor::SrcAlpha, rBlendFactor::OneMinusSrcAlpha);
 
         Color(explosion_r,explosion_g,explosion_b,fade);
         BeginLines();
@@ -486,7 +486,7 @@ void gExplosion::Render(const eCamera *cam){
         RenderEnd();
 
         // Restore depth test and writing
-        RenderEnableState(GL_DEPTH_TEST);
+        RenderEnableState(rCapability::DepthTest);
         RenderDepthMask(true);
 
         PopMatrix();
@@ -514,7 +514,7 @@ void gExplosion::Render2D(tCoord scale) const {
         PushMatrix();
         TranslateMatrix(pos.x,pos.y,0);
 
-        RenderDisableState(GL_TEXTURE_2D);
+        RenderDisableState(rCapability::Texture2D);
 
         Color(explosion_r,explosion_g,explosion_b,fade);
         BeginLines();

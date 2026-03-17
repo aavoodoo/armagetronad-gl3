@@ -243,7 +243,7 @@ void gWallRim::RenderReal(const eCamera *cam){
         bool transparency = sg_bugTransparency || ( sg_bugTransparencyDemand && renderHeight_ < height );
         REAL h = transparency ? height : renderHeight_;
         if ( transparency )
-            RenderDisableState( GL_DEPTH_TEST );
+            RenderDisableState(rCapability::DepthTest);
 
       if (sg_MoviePack()){
             X_SCALE=sg_MPRimStretchX;
@@ -440,7 +440,7 @@ void gWallRim::RenderReal(const eCamera *cam){
         //eWall::Render_helper(edge,(p1->x+p1->y)/SCALE,(p2->x+p2->y)/SCALE,40,height);
             
         if ( transparency )
-            RenderEnableState( GL_DEPTH_TEST );
+            RenderEnableState(rCapability::DepthTest);
     }
 
     // grow the wall again

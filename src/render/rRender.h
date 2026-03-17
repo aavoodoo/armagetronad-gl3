@@ -30,6 +30,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 #include "defs.h"
 #include "rGL.h"
+#include "rRenderEnums.h"
 
 #ifndef DONTDOIT
 #define glBegin        #error glBegin disabled
@@ -553,10 +554,6 @@ inline bool RenderIsEnabled(int capability){
     return renderer->IsEnabled(capability);
 }
 
-inline void RenderClipPlane(int plane, const double* equation){
-    renderer->ClipPlane(plane, equation);
-}
-
 inline void RenderHint(int target, int mode){
     renderer->Hint(target, mode);
 }
@@ -564,6 +561,83 @@ inline void RenderHint(int target, int mode){
 inline void RenderAlphaFunc(int func, REAL ref){
     renderer->AlphaFunc(func, ref);
 }
+
+// Enum-based overloads (for type-safe, backend-neutral calls)
+#ifndef DEDICATED
+inline void RenderEnableState(rCapability capability){
+    renderer->EnableState(ToGL(capability));
+}
+
+inline void RenderDisableState(rCapability capability){
+    renderer->DisableState(ToGL(capability));
+}
+
+inline void RenderBlendFunc(rBlendFactor sfactor, rBlendFactor dfactor){
+    renderer->BlendFunc(ToGL(sfactor), ToGL(dfactor));
+}
+
+inline void RenderDepthFunc(rCompareFunc func){
+    renderer->DepthFunc(ToGL(func));
+}
+
+inline void RenderAlphaFunc(rCompareFunc func, REAL ref){
+    renderer->AlphaFunc(ToGL(func), ref);
+}
+
+inline void RenderFrontFace(rFrontFace face){
+    renderer->FrontFace(ToGL(face));
+}
+
+inline void RenderMaterial(rMaterialFace face, rMaterialProperty pname, const REAL* params){
+    renderer->Material(ToGL(face), ToGL(pname), params);
+}
+
+inline void RenderShadeModel(rShadeModel mode){
+    renderer->ShadeModel(ToGL(mode));
+}
+
+inline void RenderLight(int light, rLightParam pname, const REAL* params){
+    renderer->Light(light, ToGL(pname), params);
+}
+
+inline bool RenderIsEnabled(rCapability capability){
+    return renderer->IsEnabled(ToGL(capability));
+}
+
+// Helper functions for clip planes
+// Maximum supported clip planes (matches rCapability::ClipPlane0-5)
+const int RENDER_MAX_CLIP_PLANES = 6;
+
+inline void RenderClipPlane(int index, const double* equation){
+    if (index >= 0 && index < RENDER_MAX_CLIP_PLANES && equation != nullptr) {
+        renderer->ClipPlane(GL_CLIP_PLANE0 + index, equation);
+    }
+}
+
+inline void RenderEnableClipPlane(int index){
+    if (index >= 0 && index < RENDER_MAX_CLIP_PLANES) {
+        renderer->EnableState(GL_CLIP_PLANE0 + index);
+    }
+}
+
+inline void RenderDisableClipPlane(int index){
+    if (index >= 0 && index < RENDER_MAX_CLIP_PLANES) {
+        renderer->DisableState(GL_CLIP_PLANE0 + index);
+    }
+}
+
+inline void RenderHint(rHintTarget target, rHintMode mode){
+    renderer->Hint(ToGL(target), ToGL(mode));
+}
+
+inline int RenderGetMaxClipPlanes(){
+    GLint maxPlanes = 6;  // OpenGL minimum requirement
+    renderer->GetIntegerv(GL_MAX_CLIP_PLANES, &maxPlanes);
+    // Cap at 6 since rCapability only supports ClipPlane0-5
+    if (maxPlanes > 6) maxPlanes = 6;
+    return maxPlanes;
+}
+#endif // DEDICATED
 
 // Texture wrappers (S9.0)
 inline void RenderTexParameter(int target, int pname, int param){

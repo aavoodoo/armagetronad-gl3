@@ -99,7 +99,7 @@ void eWall::CalcLen(){
 
 #ifdef DEDICATED_XXX
 void eWall::Render_helper(eWall *w,REAL tBeg,REAL tEnd,REAL h,REAL hfrac,REAL bot){
-    RenderDisableState(GL_CULL_FACE);
+    RenderDisableState(rCapability::CullFace);
 
     const eCoord *p1 = &w->EndPoint(0);
     const eCoord *p2 = &w->EndPoint(1);

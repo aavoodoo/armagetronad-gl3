@@ -763,8 +763,8 @@ void cCockpit::Render() {
     case VIEWPORT_CYCLE: {
             if(m_ViewportPlayer == 0) return;
 
-            bool depth_test_was_enabled = RenderIsEnabled(GL_DEPTH_TEST);
-            RenderDisableState(GL_DEPTH_TEST);
+            bool depth_test_was_enabled = RenderIsEnabled(rCapability::DepthTest);
+            RenderDisableState(rCapability::DepthTest);
 
             for(widget_list_t::const_iterator i=m_Widgets.begin(); i!=m_Widgets.end(); ++i) {
                 if((*i)->Active()) {
@@ -773,7 +773,7 @@ void cCockpit::Render() {
             }
 
             if(depth_test_was_enabled) {
-                RenderEnableState(GL_DEPTH_TEST);
+                RenderEnableState(rCapability::DepthTest);
             }
         } break;
     }

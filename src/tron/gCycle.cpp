@@ -125,8 +125,6 @@ static nNetObjectDescriptor< gCycle, Game::CycleSync > cycle_init( 320 );
 
 //tCONTROLLED_PTR(ePlayerNetID)   lastEnemyInfluence;  	// the last enemy wall we encountered
 //REAL							lastTime;				// the time it was drawn at
-bool headlights=0;
-extern bool cycleprograminited;
 
 static float sg_cycleSyncSmoothTime = .1f;
 static tSettingItem<float> conf_smoothTime ("CYCLE_SMOOTH_TIME", sg_cycleSyncSmoothTime);
@@ -332,8 +330,8 @@ void gTextureCycle::OnSelect(bool enforce){
         Color(R,G,B);
         GLfloat color[4]={R,G,B,1};
 
-        RenderMaterial(GL_FRONT_AND_BACK,GL_SPECULAR,color);
-        RenderMaterial(GL_FRONT_AND_BACK,GL_DIFFUSE,color);
+        RenderMaterial(rMaterialFace::FrontAndBack, rMaterialProperty::Specular, color);
+        RenderMaterial(rMaterialFace::FrontAndBack, rMaterialProperty::Diffuse, color);
     }
 #endif
 }
@@ -4237,7 +4235,7 @@ void gCycleWallsRenderCache::RenderCachedWalls( eCamera const * camera, gCycle *
 {
     dir_eWall_select();
 
-    RenderDisableState(GL_CULL_FACE);
+    RenderDisableState(rCapability::CullFace);
     
     gNetPlayerWall * run = 0;
     // transfer walls with display list into their list
@@ -4368,7 +4366,7 @@ void gCycleWallsRenderCache::RenderAll( eCamera const * camera, gCycle * cycle, 
     // first, render all lines
     sr_DepthOffset(true);
     if ( rTextureGroups::TextureMode[rTextureGroups::TEX_WALL] != 0 )
-        RenderDisableState(GL_TEXTURE_2D);
+        RenderDisableState(rCapability::Texture2D);
     
     gNetPlayerWall * run = list;
     while( run )
@@ -4381,7 +4379,7 @@ void gCycleWallsRenderCache::RenderAll( eCamera const * camera, gCycle * cycle, 
     RenderEnd();
     sr_DepthOffset(false);
     if ( rTextureGroups::TextureMode[rTextureGroups::TEX_WALL] != 0 )
-        RenderEnableState(GL_TEXTURE_2D);
+        RenderEnableState(rCapability::Texture2D);
     
     run = list;
     while( run )
@@ -4426,7 +4424,7 @@ void gCycleWallsRenderCache::RenderAllNew( eCamera const * camera, gCycle * cycl
     gWall_SetNewRendererActive(true);
 
     dir_eWall_select();
-    RenderDisableState(GL_CULL_FACE);
+    RenderDisableState(rCapability::CullFace);
 
     // Calculate stable threshold: segments below this are fully stable
     REAL currentDistance = cycle->GetDistance();
@@ -4496,13 +4494,13 @@ void gCycleWallsRenderCache::RenderAllNew( eCamera const * camera, gCycle * cycl
     // First lines pass
     sr_DepthOffset(true);
     if ( rTextureGroups::TextureMode[rTextureGroups::TEX_WALL] != 0 )
-        RenderDisableState(GL_TEXTURE_2D);
+        RenderDisableState(rCapability::Texture2D);
 
     geometryCollector_->Render(true, false);  // lines only
 
     sr_DepthOffset(false);
     if ( rTextureGroups::TextureMode[rTextureGroups::TEX_WALL] != 0 )
-        RenderEnableState(GL_TEXTURE_2D);
+        RenderEnableState(rCapability::Texture2D);
 
     // Then quads pass
     geometryCollector_->Render(false, true);  // quads only
@@ -4538,18 +4536,6 @@ void gCycle::Render(const eCamera *cam){
         blinking = pulse & 1;
     }
 
-#ifdef USE_HEADLIGHT
-#ifdef LINUX
-    typedef void (*glProgramStringARB_Func)(GLenum, GLenum, GLsizei, const void*);
-    glProgramStringARB_Func glProgramStringARB_ptr = 0;
-
-    typedef void (*glProgramLocalParameter4fARB_Func)(GLenum target, GLuint index, GLfloat x, GLfloat y, GLfloat z, GLfloat w);
-    glProgramLocalParameter4fARB_Func glProgramLocalParameter4fARB_ptr = 0;
-
-    glProgramStringARB_ptr = (glProgramStringARB_Func) SDL_GL_GetProcAddress("glProgramStringARB");
-    glProgramLocalParameter4fARB_ptr = (glProgramLocalParameter4fARB_Func) SDL_GL_GetProcAddress("glProgramLocalParameter4fARB");
-#endif
-#endif    
     if (!std::isfinite(z) || !std::isfinite(pos.x) ||!std::isfinite(pos.y)||!std::isfinite(dir.x)||!std::isfinite(dir.y)
             || !std::isfinite(skew))
         st_Breakpoint();
@@ -4592,9 +4578,9 @@ void gCycle::Render(const eCamera *cam){
         MultMatrix(sk);
 
 
-        RenderEnableState(GL_LIGHT0);
-        RenderEnableState(GL_LIGHT1);
-        RenderEnableState(GL_LIGHTING);
+        RenderEnableState(rCapability::Light0);
+        RenderEnableState(rCapability::Light1);
+        RenderEnableState(rCapability::Lighting);
 
 
 
@@ -4617,7 +4603,7 @@ void gCycle::Render(const eCamera *cam){
             TranslateMatrix(-1.5,0,0);
         }
         else{
-            RenderEnableState(GL_TEXTURE_2D);
+            RenderEnableState(rCapability::Texture2D);
 
             ModelMatrix();
 
@@ -4671,12 +4657,12 @@ void gCycle::Render(const eCamera *cam){
           RenderDisableState(GL_TEXTURE_GEN_R);
         */
 
-        RenderDisableState(GL_LIGHT0);
-        RenderDisableState(GL_LIGHT1);
-        RenderDisableState(GL_LIGHTING);
+        RenderDisableState(rCapability::Light0);
+        RenderDisableState(rCapability::Light1);
+        RenderDisableState(rCapability::Lighting);
 
         //RenderDisableState(GL_TEXTURE);
-        RenderDisableState(GL_TEXTURE_2D);
+        RenderDisableState(rCapability::Texture2D);
         Color(1,1,1);
 
         {
@@ -4739,94 +4725,6 @@ void gCycle::Render(const eCamera *cam){
             }
         }
 
-#ifdef USE_HEADLIGHT
-        // Headlight contributed by Jonathan
-        if(headlights) {
-            if(!cycleprograminited) { // set to false on every sr_InitDisplay, without it I lost my program when I switched to windowed
-                const char *program =
-                    "!!ARBfp1.0\
-                    \
-                    PARAM normal = program.local[0];\
-                    ATTRIB texcoord = fragment.texcoord;\
-                    TEMP final, diffuse, distance;\
-                    \
-                    DP3 distance, texcoord, texcoord;\
-                    RSQ diffuse, distance.w;\
-                    RCP distance, distance.w;\
-                    MUL diffuse, texcoord, diffuse;\
-                    DP3 diffuse, diffuse, normal;\
-                    MUL final, diffuse, distance;\
-                    MOV result.color.w, fragment.color;\
-                    MUL result.color.xyz, fragment.color, final;\
-                    \
-                    END";
-#ifdef LINUX
-                glProgramStringARB_ptr(GL_FRAGMENT_PROGRAM_ARB, GL_PROGRAM_FORMAT_ASCII_ARB, strlen(program), program);
-#else
-                glProgramStringARB(GL_FRAGMENT_PROGRAM_ARB, GL_PROGRAM_FORMAT_ASCII_ARB, strlen(program), program);
-#endif
-                cycleprograminited = true;
-            }
-#ifdef LINUX
-            glProgramLocalParameter4fARB_ptr(GL_FRAGMENT_PROGRAM_ARB, 0, 0, 0, verletSpeed_ * verletSpeed_, 0);
-#else			
-            glProgramLocalParameter4fARB(GL_FRAGMENT_PROGRAM_ARB, 0, 0, 0, verletSpeed_ * verletSpeed_, 0);
-#endif
-            RenderPushAttrib(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT); // blend func and depth mask. Efficient or not, glPushAttrib/glPopAttrib is a quick way to manage state.
-            RenderEnableState(GL_FRAGMENT_PROGRAM_ARB); // doesn't check if it exists...
-
-            const unsigned sensors = 32; // actually one more
-            const double mul = 0.25 * M_PI / sensors;
-            const double add = -0.125 * M_PI;
-
-            double size = gArena::SizeMultiplier() * 500 * M_SQRT2; // is M_SQRT2 in your math.h?
-            GLfloat array[sensors+2][5];
-
-            array[0][0] = 0;
-            array[0][1] = 0;
-            array[0][2] = p.x;
-            array[0][3] = p.y;
-            array[0][4] = 0.125;
-
-            for(unsigned i=0; i<=sensors; i++) {
-                gSensor sensor(this, p, dir.Turn(cos(i * mul + add), sin(i * mul + add)));
-                sensor.detect(size);
-                array[i][5] = sensor.before_hit.x - p.x;
-                array[i][6] = sensor.before_hit.y - p.y;
-                array[i][7] = sensor.before_hit.x;
-                array[i][8] = sensor.before_hit.y;
-                array[i][9] = 0.125;
-            }
-
-            PushMatrix();
-            IdentityMatrix();
-
-            TexMatrix();
-            PushMatrix();
-            TranslateMatrix(0, 0, 1);
-
-            RenderBlendFunc(GL_ONE, GL_ONE);
-            RenderDepthMask(false);
-
-            Color(color_.r_, color_.g_, color_.b_);
-            RenderEnableClientState(GL_VERTEX_ARRAY);
-            RenderEnableClientState(GL_TEXTURE_COORD_ARRAY);
-
-            RenderInterleavedArrays(GL_T2F_V3F, 0, array);
-            RenderDrawArrays(GL_TRIANGLE_FAN, 0, sensors+2);
-
-            RenderDisableClientState(GL_VERTEX_ARRAY);
-            RenderDisableClientState(GL_TEXTURE_COORD_ARRAY);
-
-            RenderDisableState(GL_FRAGMENT_PROGRAM_ARB);
-
-            PopMatrix();
-            ModelMatrix();
-
-            PopMatrix();
-            RenderPopAttrib();
-        }
-#endif // USE_HEADLIGHT
         // Name
         RenderName( cam );
 
@@ -4838,7 +4736,7 @@ void gCycle::Render(const eCamera *cam){
 
         REAL h=0;//se_cameraZ*.005+.03;
 
-        RenderEnableState(GL_CULL_FACE);
+        RenderEnableState(rCapability::CullFace);
 
         if(!blinking && sr_floorDetail>rFLOOR_GRID && rTextureGroups::TextureMode[rTextureGroups::TEX_FLOOR]>0 && sr_alphaBlend){
             Color(0,0,0);
@@ -4859,7 +4757,7 @@ void gCycle::Render(const eCamera *cam){
             RenderEnd();
         }
 
-        RenderDisableState(GL_CULL_FACE);
+        RenderDisableState(rCapability::CullFace);
 
         // sr_laggometer;
 
@@ -4880,7 +4778,7 @@ void gCycle::Render(const eCamera *cam){
 
                 Color(1,1,1);
                 //RenderDisableState(GL_TEXTURE);
-                RenderDisableState(GL_TEXTURE_2D);
+                RenderDisableState(rCapability::Texture2D);
 
                 TranslateMatrix(0,0,h);
                 //ScaleMatrix(.5*f,.5*f,.5*f);
@@ -4923,7 +4821,7 @@ void gCycle::Render(const eCamera *cam){
             PushMatrix();
 
             //RenderDisableState(GL_TEXTURE);
-            RenderDisableState(GL_TEXTURE_2D);
+            RenderDisableState(rCapability::Texture2D);
 
             TranslateMatrix(0,0,h);
             //ScaleMatrix(.5*f,.5*f,.5*f);
@@ -5106,9 +5004,9 @@ bool gCycle::RenderCockpitFixedBefore(bool){
          d*=8;
          if (d<0) d=0;
          Color(d,d/2,d/4);
-         RenderDisableState(GL_TEXTURE_2D);
+         RenderDisableState(rCapability::Texture2D);
          RenderDisableState(GL_TEXTURE);
-         RenderDisableState(GL_DEPTH_TEST);
+         RenderDisableState(rCapability::DepthTest);
          glRectf(-1,-1,1,1);
          Color(1,1,1,rd*(2-rd/2));
          DisplayText(0,0,.05,.15,"You have been deleted.");

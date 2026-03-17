@@ -28,8 +28,6 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #ifndef ArmageTron_CYCLE_H
 #define ArmageTron_CYCLE_H
 
-//#define USE_HEADLIGHT
-
 #include "gStuff.h"
 //#include "rTexture.h"
 //#include "rModel.h"
@@ -51,9 +49,6 @@ struct gPredictPositionData;
 
 // minimum time between two cycle turns
 extern REAL sg_delayCycle;
-
-// Render the headlight effect?
-extern bool headlights;
 
 // steering help
 extern REAL sg_rubberCycle;

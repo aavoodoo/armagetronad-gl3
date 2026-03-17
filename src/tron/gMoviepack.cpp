@@ -52,8 +52,8 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #ifndef DEDICATED
 #include "rScreen.h"
 #include "rRender.h"
-#include "rGL.h"
 #include "rTexture.h"
+#include "rRawPixelTexture.h"
 #include "rModel.h"
 #include "rFont.h"
 #include "rSysdep.h"
@@ -72,68 +72,8 @@ extern "C" {
     void stbi_image_free(void* retval_from_stbi_load);
 }
 
-// Simple preview texture class that creates an OpenGL texture from raw pixels
-class rPreviewTexture : public rITexture
-{
-public:
-    rPreviewTexture() : textureId_(0), width_(0), height_(0) {}
-
-    ~rPreviewTexture() override
-    {
-        if (textureId_ != 0)
-        {
-            glDeleteTextures(1, &textureId_);
-            textureId_ = 0;
-        }
-    }
-
-    bool LoadFromPixels(unsigned char* pixels, int width, int height)
-    {
-        if (textureId_ != 0)
-        {
-            glDeleteTextures(1, &textureId_);
-        }
-
-        width_ = width;
-        height_ = height;
-
-        glGenTextures(1, &textureId_);
-        glBindTexture(GL_TEXTURE_2D, textureId_);
-
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0,
-                     GL_RGBA, GL_UNSIGNED_BYTE, pixels);
-
-        return textureId_ != 0;
-    }
-
-protected:
-    void OnSelect(bool enforce) override
-    {
-        if (textureId_ != 0)
-        {
-            glBindTexture(GL_TEXTURE_2D, textureId_);
-        }
-    }
-
-    void OnUnload() override
-    {
-        if (textureId_ != 0)
-        {
-            glDeleteTextures(1, &textureId_);
-            textureId_ = 0;
-        }
-    }
-
-private:
-    GLuint textureId_;
-    int width_;
-    int height_;
-};
+// Use rRawPixelTexture from render library for preview textures
+using rPreviewTexture = rRawPixelTexture;
 #endif
 
 // Configuration for persisting moviepack selection

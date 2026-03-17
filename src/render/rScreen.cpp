@@ -1095,8 +1095,6 @@ static bool lowlevel_sr_InitDisplay()
 }
 #endif
 
-bool cycleprograminited = false;
-
 bool sr_InitDisplay(){
 //    use_directx_back = sr_useDirectX;
 
@@ -1106,7 +1104,6 @@ bool sr_InitDisplay(){
     lastSuccessLowColor.colorDepth = rColorDepth::ArmageTron_ColorDepth_16;
     lastSuccessLowColor.zDepth = rColorDepth::ArmageTron_ColorDepth_16;
 
-    cycleprograminited = false;
     while (failed_attempts <= MAXEMERGENCY+1)
     {
         if (failed_attempts)

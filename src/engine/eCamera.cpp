@@ -30,7 +30,6 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 // #define CAMERA_LOGGING
 
 #include "rSDL.h"
-#include "rGL.h"
 
 #ifdef CAMERA_LOGGING
 #include <iostream>
@@ -137,10 +136,6 @@ static nSettingItem<bool> a_fe
 static nSettingItem<bool> a_ffe
 ("CAMERA_FORBID_MER",
  forbid_camera[CAMERA_MER]);
-
-#ifndef DEDICATED
-#include "rGL.h"
-#endif
 
 static REAL lastTime=0;
 static const REAL rimDistance = 0.01f;
@@ -1794,15 +1789,6 @@ void eCamera::Render(){
 
         if (c) c->RenderCockpitVirtual();
         if (!draw_center && c) c->AddToList();
-
-        /*
-          glDisable(GL_TEXTURE);
-          glColor3f(1,1,1);
-          glBegin(GL_LINES);
-          glVertex3f(centerPosSmooth.x,centerPosSmooth.y,0);
-          glVertex3f(centerPosSmooth.x,centerPosSmooth.y,10);
-          glEnd();
-        */
 
         CenterCockpitFixedAfter();
     }

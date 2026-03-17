@@ -109,7 +109,7 @@ public:
     gFloor(){};
     virtual ~gFloor(){};
 
-    virtual void glFloorColor(REAL alpha, REAL intens){
+    virtual void SetFloorColor(REAL alpha, REAL intens){
         if (!sr_glOut)
             return;
 
@@ -134,21 +134,21 @@ public:
     }
 
 
-    virtual void glFloorTexture(){
+    virtual void SelectFloorTexture(){
         if (sg_MoviePack())
             ArmageTron_mp_floor.Select();
         else
             ArmageTron_floor.Select();
     }
 
-    virtual void glFloorTexture_a(){
+    virtual void SelectFloorTextureA(){
         if (sg_MoviePack())
             mp_floor_a.Select();
         else
             floor_a.Select();
     }
 
-    virtual void glFloorTexture_b(){
+    virtual void SelectFloorTextureB(){
         if (sg_MoviePack())
             mp_floor_b.Select();
         else
@@ -172,18 +172,18 @@ static gFloor GFLOOR;
 
 static void MenuBackground(){
     if (rTextureGroups::TextureMode[rTextureGroups::TEX_FLOOR]>=0){
-        se_glFloorTexture();
-        se_glFloorColor(1,1);
+        se_SelectFloorTexture();
+        se_SetFloorColor(1,1);
 
         double x1=tSysTimeFloat()/3.0;
         double y1=tSysTimeFloat()/5.0;
         REAL width=16;
         REAL height=12;
 
-        GLfloat tm[4][4]={{.8,.2,0,0},
-                          {-.2,.8,0,0},
-                          {0,0,1,0},
-                          {0,0,0,1}};
+        float tm[4][4]={{.8f,.2f,0,0},
+                        {-.2f,.8f,0,0},
+                        {0,0,1,0},
+                        {0,0,0,1}};
 
 
 

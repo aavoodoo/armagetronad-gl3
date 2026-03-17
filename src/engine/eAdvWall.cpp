@@ -142,8 +142,8 @@ void eWallRim::RenderAll( eCamera * camera )
     (void)camera;
 
     // VBO-based rendering
-    RenderEnableState(GL_DEPTH_TEST);
-    RenderDisableState(GL_CULL_FACE);
+    RenderEnableState(rCapability::DepthTest);
+    RenderDisableState(rCapability::CullFace);
 
     if ( !sg_MoviePack() )
     {
@@ -175,7 +175,7 @@ void eWallRim::RenderAll( eCamera * camera )
         }
     }
 
-    RenderEnableState(GL_CULL_FACE);
+    RenderEnableState(rCapability::CullFace);
 #endif
 }
 

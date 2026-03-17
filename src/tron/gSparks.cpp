@@ -229,18 +229,18 @@ void gSpark::Render(const eCamera *cam){
 
     // Legacy immediate mode rendering path
     // Ensure blending is enabled for spark alpha
-    RenderEnableState(GL_BLEND);
-    RenderBlendFunc(GL_SRC_ALPHA,GL_ONE);
+    RenderEnableState(rCapability::Blend);
+    RenderBlendFunc(rBlendFactor::SrcAlpha, rBlendFactor::One);
 
     //glMatrixMode(GL_MODELVIEW);
     //glPushMatrix();
     //glLoadIdentity();
 
     //glDisable(GL_TEXTURE);
-    RenderDisableState(GL_TEXTURE_2D);
+    RenderDisableState(rCapability::Texture2D);
 
     // Disable depth test and writing for transparent spark effect
-    RenderDisableState(GL_DEPTH_TEST);
+    RenderDisableState(rCapability::DepthTest);
     RenderDepthMask(false);
 
     BeginLines();
@@ -290,10 +290,10 @@ void gSpark::Render(const eCamera *cam){
     RenderEnd();
 
     // Restore depth test and writing
-    RenderEnableState(GL_DEPTH_TEST);
+    RenderEnableState(rCapability::DepthTest);
     RenderDepthMask(true);
 
-    RenderBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
+    RenderBlendFunc(rBlendFactor::SrcAlpha, rBlendFactor::OneMinusSrcAlpha);
     //glPopMatrix();
 #else
     pCurrentGroup(particle_handle);
