@@ -48,6 +48,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "rFont.h"
 #include "rScreen.h"
 #include "rHUDRenderer.h"
+#include "rGL3Render.h"
 #include "eSensor.h"
 #include <iostream>
 #include "eSoundMixer.h"
@@ -702,6 +703,9 @@ void cCockpit::SetCycle(gCycle const &cycle) {
 }
 
 void cCockpit::Render() {
+    // Set HUD render context to disable animated shader effects
+    sr_SetRenderContext(rRenderContext::HUD);
+
     switch(m_Type) {
     case VIEWPORT_ALL:
         if(m_FocusPlayer != 0 && m_ViewportPlayer != 0) {
