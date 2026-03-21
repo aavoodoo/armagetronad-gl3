@@ -251,8 +251,8 @@ void sr_RenderFontAtlas(void)
         return;
 
     // Use direct GL3 rendering for atlas debug display
-    glDisable(GL_DEPTH_TEST);
-    glDisable(GL_BLEND);  // No blending - show raw texture
+    RenderDisableState(GL_DEPTH_TEST);
+    RenderDisableState(GL_BLEND);  // No blending - show raw texture
 
     // Use the uber shader with texture enabled
     rShader* shader = rShaderManager::Instance().Get(rShaderManager::SHADER_UBER);
@@ -271,8 +271,8 @@ void sr_RenderFontAtlas(void)
     shader->SetUniformMatrix4("uTexMatrix", glm::value_ptr(identity));
 
     // Bind atlas texture
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, texId);
+    RenderActiveTexture(GL_TEXTURE0);
+    RenderBindTexture(GL_TEXTURE_2D, texId);
 
     // Override swizzle to show raw texture colors
     FontMode mode = stbFont->GetFontMode();
@@ -337,7 +337,7 @@ void sr_RenderFontAtlas(void)
     glDeleteBuffers(1, &vbo);
     glDeleteVertexArrays(1, &vao);
 
-    glEnable(GL_DEPTH_TEST);
+    RenderEnableState(GL_DEPTH_TEST);
 }
 #endif
 

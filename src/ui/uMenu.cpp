@@ -711,15 +711,6 @@ void uMenuItem::DisplayText(REAL x,REAL y,const char *text,
 void uMenuItem::DisplayTextSpecial(REAL x,REAL y,const char *text,
                                    bool selected,
                                    REAL alpha,int center){
-    /*
-     if(selected)
-       glColor3f(.9,.3,.3);
-     else
-       glColor3f(.7,.7,1);
-
-     ::DisplayText(x,y,text_width,text_height,text,center);
-     */
-
     DisplayText(x,y,text,selected,alpha,center);
 }
 

@@ -45,7 +45,10 @@ enum class rCapability : int
     ClipPlane2,
     ClipPlane3,
     ClipPlane4,
-    ClipPlane5
+    ClipPlane5,
+    PolygonOffsetFill,
+    PolygonOffsetLine,
+    PolygonOffsetPoint
 };
 
 // Blend factor enums

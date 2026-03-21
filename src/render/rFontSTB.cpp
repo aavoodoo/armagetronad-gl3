@@ -960,10 +960,10 @@ void rFontSTB::Render(const char* text)
     RenderGetColor(currentColor);
 
     // Ensure we're using texture unit 0 which the shader expects
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, activeTexId);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    RenderActiveTexture(GL_TEXTURE0);
+    RenderBindTexture(GL_TEXTURE_2D, activeTexId);
+    RenderEnableState(GL_BLEND);
+    RenderBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
     // Use appropriate shader for MSDF modes
     rShader* msdfShader = nullptr;

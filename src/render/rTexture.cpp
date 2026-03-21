@@ -806,7 +806,7 @@ void rISurfaceTexture::OnSelect( bool enforce )
             // std::cerr << "loading texture " << fileName << ':' << tint << "\n";
 
             if (texmod>0){
-                glBindTexture(GL_TEXTURE_2D,tint_);
+                RenderBindTexture(GL_TEXTURE_2D,tint_);
 
                 if (textureModeLast_<0)
                 {
@@ -817,19 +817,19 @@ void rISurfaceTexture::OnSelect( bool enforce )
                 //glEnable(GL_TEXTURE);
                 RenderEnableState(GL_TEXTURE_2D);
 
-                glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,
-                                texmod);
+                RenderTexParameter(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,
+                                   texmod);
 
                 switch(texmod)
                 {
                 case GL_NEAREST:
                 case GL_NEAREST_MIPMAP_NEAREST:
-                    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,
-                                    GL_NEAREST);
+                    RenderTexParameter(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,
+                                       GL_NEAREST);
                     break;
                 default:
-                    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,
-                                    GL_LINEAR);
+                    RenderTexParameter(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,
+                                       GL_LINEAR);
                     break;
                 }
 
@@ -841,7 +841,7 @@ void rISurfaceTexture::OnSelect( bool enforce )
         }
         else
         {
-            glBindTexture(GL_TEXTURE_2D,tint_);
+            RenderBindTexture(GL_TEXTURE_2D,tint_);
             if (texmod>0)
             {
                 RenderEnableState(GL_TEXTURE_2D);

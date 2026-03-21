@@ -606,7 +606,7 @@ static void keyboard_exit()
 class uJoystick
 {
 public:
-    int id;
+    SDL_JoystickID id;
 
     // joystick name
     tString name, internalName;
@@ -622,12 +622,15 @@ public:
         Down = 3
     };
 
-    uJoystick( int id_ ):id(id_)
+    uJoystick( SDL_JoystickID id_ ):id(id_)
     {
-        tASSERT( id >= 0 && id < SDL_NumJoysticks() );
-
         // SDL3: SDL_JoystickOpen → SDL_OpenJoystick
         SDL_Joystick * stick = SDL_OpenJoystick( id );
+        if (!stick)
+        {
+            name = "Unavailable Joystick";
+            return;
+        }
         // SDL3: SDL_JoystickName → SDL_GetJoystickName
         name = SDL_GetJoystickName( stick );
 
@@ -799,7 +802,7 @@ public:
         {
             for ( int i = 0; i < numJoysticks; ++i )
             {
-                joysticks.push_back( new uJoystick( i ) );
+                joysticks.push_back( new uJoystick( joystickIDs[i] ) );  // Pass ID, not index!
             }
             SDL_free(joystickIDs);
         }

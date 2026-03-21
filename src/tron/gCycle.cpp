@@ -328,7 +328,7 @@ void gTextureCycle::OnSelect(bool enforce){
         // Instead, rely on material diffuse being set correctly (used by GL3 shader
         // when uColorMaterial is false).
         Color(R,G,B);
-        GLfloat color[4]={R,G,B,1};
+        REAL color[4]={R,G,B,1};
 
         RenderMaterial(rMaterialFace::FrontAndBack, rMaterialProperty::Specular, color);
         RenderMaterial(rMaterialFace::FrontAndBack, rMaterialProperty::Diffuse, color);
@@ -4557,10 +4557,10 @@ void gCycle::Render(const eCamera *cam){
         eCoord ske(1,skew);
         ske=ske*(1/sqrt(ske.NormSquared()));
 
-        GLfloat m[4][4]={{dir.x,dir.y,0,0},
-                         {-dir.y,dir.x,0,0},
-                         {0,0,1,0},
-                         {0,0,0,1}};
+        REAL m[4][4]={{dir.x,dir.y,0,0},
+                      {-dir.y,dir.x,0,0},
+                      {0,0,1,0},
+                      {0,0,0,1}};
         MultMatrix(m);
 
         PushMatrix();
@@ -4570,10 +4570,10 @@ void gCycle::Render(const eCamera *cam){
 
         PushMatrix();
 
-        GLfloat sk[4][4]={{1,0,0,0},
-                          {0,ske.x,ske.y,0},
-                          {0,-ske.y,ske.x,0},
-                          {0,0,0,1}};
+        REAL sk[4][4]={{1,0,0,0},
+                       {0,ske.x,ske.y,0},
+                       {0,-ske.y,ske.x,0},
+                       {0,0,0,1}};
 
         MultMatrix(sk);
 
@@ -4616,13 +4616,13 @@ void gCycle::Render(const eCamera *cam){
                 
                 PushMatrix();
                 TranslateMatrix(0,0,.73);
-                
-                GLfloat mr[4][4]={{rotationRearWheel.x,0,rotationRearWheel.y,0},
-                                  {0,1,0,0},
-                                  {-rotationRearWheel.y,0,rotationRearWheel.x,0},
-                                  {0,0,0,1}};
-                
-                
+
+                REAL mr[4][4]={{rotationRearWheel.x,0,rotationRearWheel.y,0},
+                               {0,1,0,0},
+                               {-rotationRearWheel.y,0,rotationRearWheel.x,0},
+                               {0,0,0,1}};
+
+
                 MultMatrix(mr);
                 
                 rear->Render();
@@ -4631,11 +4631,11 @@ void gCycle::Render(const eCamera *cam){
                 PushMatrix();
                 TranslateMatrix(1.84,0,.43);
 
-                GLfloat mf[4][4]={{rotationFrontWheel.x,0,rotationFrontWheel.y,0},
-                                  {0,1,0,0},
-                                  {-rotationFrontWheel.y,0,rotationFrontWheel.x,0},
-                                  {0,0,0,1}};
-                
+                REAL mf[4][4]={{rotationFrontWheel.x,0,rotationFrontWheel.y,0},
+                               {0,1,0,0},
+                               {-rotationFrontWheel.y,0,rotationFrontWheel.x,0},
+                               {0,0,0,1}};
+
                 MultMatrix(mf);
 
                 front->Render();
@@ -4693,13 +4693,13 @@ void gCycle::Render(const eCamera *cam){
 
             if ( renderPyramid )
             {
-                GLfloat s=sin(lastTime);
-                GLfloat c=cos(lastTime);
+                REAL s=sin(lastTime);
+                REAL c=cos(lastTime);
 
-                GLfloat m[4][4]={{c,s,0,0},
-                                 {-s,c,0,0},
-                                 {0,0,1,0},
-                                 {0,0,1,1}};
+                REAL m[4][4]={{c,s,0,0},
+                              {-s,c,0,0},
+                              {0,0,1,0},
+                              {0,0,1,1}};
 
                 PushMatrix();
 

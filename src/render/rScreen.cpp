@@ -1365,16 +1365,16 @@ void sr_DepthOffset(bool offset){
     if (offset){
         //glMatrixMode(GL_PROJECTION);
         //glScalef(.9,.9,.9);
-        glPolygonOffset(-2,-5);
-        glEnable(GL_POLYGON_OFFSET_LINE);
-        glEnable(GL_POLYGON_OFFSET_POINT);
-        glEnable(GL_POLYGON_OFFSET_FILL);
+        RenderPolygonOffset(-2, -5);
+        RenderEnableState(rCapability::PolygonOffsetLine);
+        RenderEnableState(rCapability::PolygonOffsetPoint);
+        RenderEnableState(rCapability::PolygonOffsetFill);
     }
     else{
-        glPolygonOffset(0,0);
-        glDisable(GL_POLYGON_OFFSET_POINT);
-        glDisable(GL_POLYGON_OFFSET_LINE);
-        glDisable(GL_POLYGON_OFFSET_FILL);
+        RenderPolygonOffset(0, 0);
+        RenderDisableState(rCapability::PolygonOffsetPoint);
+        RenderDisableState(rCapability::PolygonOffsetLine);
+        RenderDisableState(rCapability::PolygonOffsetFill);
         //glMatrixMode(GL_PROJECTION);
         //glScalef(1/.9,1/.9,1/.9);
     }

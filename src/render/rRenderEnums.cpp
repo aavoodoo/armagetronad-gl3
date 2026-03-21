@@ -63,6 +63,12 @@ GLenum ToGL(rCapability cap)
         return GL_CLIP_PLANE4;
     case rCapability::ClipPlane5:
         return GL_CLIP_PLANE5;
+    case rCapability::PolygonOffsetFill:
+        return GL_POLYGON_OFFSET_FILL;
+    case rCapability::PolygonOffsetLine:
+        return GL_POLYGON_OFFSET_LINE;
+    case rCapability::PolygonOffsetPoint:
+        return GL_POLYGON_OFFSET_POINT;
     default:
         return GL_NONE;
     }
