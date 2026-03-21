@@ -31,6 +31,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "rGL.h"
 #endif
 
+#include "tConsole.h"  // For tERR_WARN macro
 #include <cstring>
 
 //=============================================================================
@@ -191,7 +192,26 @@ void rStreamBuffer::WaitForBuffer(int index)
     {
         GLsync fence = static_cast<GLsync>(fences_[index]);
         GLenum result = glClientWaitSync(fence, GL_SYNC_FLUSH_COMMANDS_BIT, 1000000000); // 1 second timeout
-        (void)result; // Ignore timeout for now
+
+        // CRITICAL FIX: Check for timeout or failure
+        if (result == GL_TIMEOUT_EXPIRED)
+        {
+            tERR_WARN("GPU fence timeout - GPU may be stalled. Orphaning buffer " << index);
+            // Orphan the buffer by reallocating with nullptr to avoid data corruption
+            glBindBuffer(GL_ARRAY_BUFFER, vbo_[index]);
+            glBufferData(GL_ARRAY_BUFFER, capacity_, nullptr, GL_STREAM_DRAW);
+            glBindBuffer(GL_ARRAY_BUFFER, 0);
+        }
+        else if (result == GL_WAIT_FAILED)
+        {
+            tERR_WARN("GPU fence wait failed for buffer " << index);
+            // Still orphan to be safe
+            glBindBuffer(GL_ARRAY_BUFFER, vbo_[index]);
+            glBufferData(GL_ARRAY_BUFFER, capacity_, nullptr, GL_STREAM_DRAW);
+            glBindBuffer(GL_ARRAY_BUFFER, 0);
+        }
+        // GL_ALREADY_SIGNALED and GL_CONDITION_SATISFIED are success cases
+
         glDeleteSync(fence);
         fences_[index] = nullptr;
     }

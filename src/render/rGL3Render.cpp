@@ -268,6 +268,20 @@ void gl3Renderer::SetArenaBounds(float lowX, float lowY, float highX, float high
     arenaBoundsHigh_[1] = highY;
 }
 
+void gl3Renderer::InvalidateShaderCache()
+{
+    // CRITICAL FIX: Reset cached shader pointer to prevent dangling pointer usage
+    // Call this when:
+    // - Shaders are cleared (rShaderManager::Clear())
+    // - Context is lost (mobile platforms, focus loss)
+    // - Shaders are reloaded
+    lastShader_ = nullptr;
+    shadersLoaded_ = false;
+
+    // Mark all uniforms dirty so they get re-uploaded when shaders reload
+    MarkUniformsDirty(DIRTY_ALL);
+}
+
 void gl3Renderer::GetMVPMatrix(float* mvp)
 {
     glm::mat4 proj = glm::make_mat4(projectionStack_.Get());
@@ -1292,15 +1306,25 @@ void sr_gl3RendererInit()
 // Global render context - used when renderer pointer isn't easily accessible
 static rRenderContext s_currentRenderContext = rRenderContext::Unknown;
 
+//! Set the current render context for shader effects
+//! @warning THREADING: This function MUST only be called from the main rendering thread.
+//! @warning The global renderer pointer is not thread-safe. Calling from multiple
+//! @warning threads will result in undefined behavior and potential crashes.
+//! @param context The render context to set (Menu, Game3D, HUD, etc.)
 void sr_SetRenderContext(rRenderContext context)
 {
     s_currentRenderContext = context;
 
-    // Also set on the gl3Renderer if it's active
+    // CRITICAL FIX: Make defensive copy of renderer pointer to minimize TOCTOU race window
+    // Note: This does NOT make the function thread-safe, but reduces the race window.
+    // This function must still only be called from the rendering thread.
     extern rRenderer* renderer;
-    if (renderer)
+    rRenderer* rendererCopy = renderer;
+
+    if (rendererCopy)
     {
-        gl3Renderer* gl3r = dynamic_cast<gl3Renderer*>(renderer);
+        // Use the copy to reduce (but not eliminate) race condition window
+        gl3Renderer* gl3r = dynamic_cast<gl3Renderer*>(rendererCopy);
         if (gl3r)
         {
             gl3r->SetRenderContext(context);

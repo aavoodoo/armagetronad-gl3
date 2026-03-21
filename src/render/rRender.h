@@ -207,6 +207,17 @@ protected:
     int stackpos;
 };
 
+//! Global renderer pointer
+//! @warning THREAD SAFETY: This pointer is NOT thread-safe and must only be accessed
+//! @warning from the main rendering thread. OpenGL contexts are single-threaded by design.
+//! @warning Multi-threaded access will result in undefined behavior and crashes.
+//! @warning
+//! @warning LIFECYCLE: The renderer registers itself in the constructor and unregisters
+//! @warning in the destructor. Do not create temporary renderer objects as they will
+//! @warning unregister the active renderer.
+//! @warning
+//! @warning INITIALIZATION: Use sr_InitRenderer() to properly initialize the renderer.
+//! @warning CLEANUP: Use sr_RendererCleanup() to properly clean up the renderer.
 extern rRenderer *renderer;
 
 inline void Vertex(REAL x, REAL y){

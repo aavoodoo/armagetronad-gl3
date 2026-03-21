@@ -29,6 +29,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "rUberShader.h"
 #include "rMSDFShader.h"
 #include "rBloomShader.h"
+#include "rGL3Render.h"  // For InvalidateShaderCache() call
 #include "tConfiguration.h"
 #include "tConsole.h"
 #include "tDirectories.h"
@@ -575,6 +576,18 @@ void rShaderManager::Clear()
         shaders_[i].Release();
     }
     loaded_ = false;
+
+    // CRITICAL FIX: Invalidate shader cache in renderer to prevent dangling pointers
+    extern rRenderer* renderer;
+    if (renderer)
+    {
+        // Only gl3Renderer has shader caching, so dynamic_cast is needed
+        gl3Renderer* gl3r = dynamic_cast<gl3Renderer*>(renderer);
+        if (gl3r)
+        {
+            gl3r->InvalidateShaderCache();
+        }
+    }
 }
 
 void rShaderManager::Reload()

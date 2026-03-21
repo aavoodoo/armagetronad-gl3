@@ -93,6 +93,11 @@ public:
     //! @param highX, highY Upper-right corner of arena
     void SetArenaBounds(float lowX, float lowY, float highX, float highY);
 
+    //! Invalidate cached shader pointer and GPU state
+    //! CRITICAL: Call this when shaders are cleared/reloaded or context is lost
+    //! to prevent use of dangling pointers
+    void InvalidateShaderCache();
+
     // Vertex operations
     virtual void Vertex(REAL x, REAL y) override;
     virtual void Vertex(REAL x, REAL y, REAL z) override;
@@ -371,6 +376,9 @@ void sr_gl3RendererInit();
 
 //! Set the current render context for shader effects
 //! Call this before rendering to indicate what type of content is being rendered
+//! @warning THREADING: Must only be called from the main rendering thread.
+//! @warning The global renderer pointer is not thread-safe.
+//! @param context The render context (Menu, Game3D, HUD, etc.)
 void sr_SetRenderContext(rRenderContext context);
 
 //! Get the current render context
