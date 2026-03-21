@@ -56,8 +56,13 @@ public:
     };
 
 #ifndef DEDICATED
-    static void SwapGL();  //!< swaps back and front buffer
-    static void ClearGL(); //!< clears the backbuffer
+    //! Swaps back and front buffer
+    //! @deprecated Prefer using rRenderFrame() from rFrameLifecycle.h for proper frame lifecycle management
+    static void SwapGL();
+
+    //! Clears the backbuffer
+    //! @deprecated Prefer using rRenderFrame() from rFrameLifecycle.h for proper frame lifecycle management
+    static void ClearGL();
 
     static bool IsBenchmark(); //!< returns true if a benchmark is running
 

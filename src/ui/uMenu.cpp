@@ -40,6 +40,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "tSysTime.h"
 #include "uMenu.h"
 #include "rSysdep.h"
+#include "rFrameLifecycle.h"
 #include "rScreen.h"
 #include "rViewport.h"
 #include "rTexture.h"
@@ -295,10 +296,6 @@ void uMenu::OnEnter(){
         // we're about to render, last chance to make changes to the menu
         OnRender();
 
-#ifndef DEDICATED
-        rSysDep::ClearGL();
-#endif
-
         // clamp cursor
         if (selected < 0 )
             selected = 0;
@@ -343,80 +340,78 @@ void uMenu::OnEnter(){
             yOffset+=menuTop-smallborder-YPos(menuentries-1);
 
 #ifndef DEDICATED
-        sr_ResetRenderState(true);
-        items[selected]->RenderBackground();
+        // Render menu with full frame lifecycle
+        rRenderFrame([&]() {
+            sr_ResetRenderState(true);
+            items[selected]->RenderBackground();
 
-        if (selected >= items.Len()) selected = items.Len()-1;
-        if (items.Len() <= 0)
-            return;
+            if (selected >= items.Len()) selected = items.Len()-1;
+            if (items.Len() <= 0)
+                return;
 
-        if (sr_glOut && !exitFlag && !quickexit){
-            items[selected]->Render(center,YPos(selected),1,true);
+            if (sr_glOut && !exitFlag && !quickexit){
+                items[selected]->Render(center,YPos(selected),1,true);
 
-            for (int i=items.Len()-1;i>=0;i--)
-                if (i!=selected){
-                    REAL y=YPos(i);
-                    REAL alpha=1;
-                    const REAL b=.1;
-                    if (y<menuBot+b)
-                        alpha=(y-menuBot)/b;
-                    if (y>menuTop-b)
-                        alpha=(menuTop-y)/b;
-                    if (y>menuBot && y<menuTop)
-                    {
-                        rTextField::SetDefaultColor( tColor(1,1,1,1) );
-                        rTextField::SetBlendColor( tColor(1,1,1,1) );
-                        items[i]->Render(center,y,alpha,false);
+                for (int i=items.Len()-1;i>=0;i--)
+                    if (i!=selected){
+                        REAL y=YPos(i);
+                        REAL alpha=1;
+                        const REAL b=.1;
+                        if (y<menuBot+b)
+                            alpha=(y-menuBot)/b;
+                        if (y>menuTop-b)
+                            alpha=(menuTop-y)/b;
+                        if (y>menuBot && y<menuTop)
+                        {
+                            rTextField::SetDefaultColor( tColor(1,1,1,1) );
+                            rTextField::SetBlendColor( tColor(1,1,1,1) );
+                            items[i]->Render(center,y,alpha,false);
+                        }
                     }
+
+                rTextField::SetDefaultColor( tColor(1,1,1,1) );
+                rTextField::SetBlendColor( tColor(1,1,1,1) );
+
+                Color(.6,.6,1,1);
+                ::DisplayText(0,menuTop+text_height*titlefac
+                              ,text_height*titlefac,
+                              title,sr_fontMenuTitle,0);
+
+                RenderDisableState(rCapability::Texture2D);
+                //glDisable(GL_TEXTURE);
+                Color(1,.2,.2,.5);
+                if (YPos(0)<menuBot+smallborder && (int(tSysTimeFloat()))%2)
+                    arrow(.9,menuBot+.1,-1,.05);
+                if (YPos(menuentries-1)>menuTop && (int(tSysTimeFloat())+1)%2)
+                    arrow(.9,menuTop,1,.05);
+
+                REAL helpAlpha = tSysTimeFloat()-lastkey-timeout;
+                if( helpAlpha > 1 )
+                {
+                    helpAlpha = 1;
                 }
 
-            rTextField::SetDefaultColor( tColor(1,1,1,1) );
-            rTextField::SetBlendColor( tColor(1,1,1,1) );
+                disphelp = helpAlpha > 0;
+                if ( items[selected]->DisplayHelp( disphelp, menuBot, helpAlpha ) )
+                {
+                    if (sr_alphaBlend)
+                        Color(1,.8,.8, helpAlpha);
+                    else
+                        Color(helpAlpha,
+                              .8*helpAlpha,
+                              .8*helpAlpha);
 
-            Color(.6,.6,1,1);
-            ::DisplayText(0,menuTop+text_height*titlefac
-                          ,text_height*titlefac,
-                          title,sr_fontMenuTitle,0);
-
-            RenderDisableState(rCapability::Texture2D);
-            //glDisable(GL_TEXTURE);
-            Color(1,.2,.2,.5);
-            if (YPos(0)<menuBot+smallborder && (int(tSysTimeFloat()))%2)
-                arrow(.9,menuBot+.1,-1,.05);
-            if (YPos(menuentries-1)>menuTop && (int(tSysTimeFloat())+1)%2)
-                arrow(.9,menuTop,1,.05);
-
-            REAL helpAlpha = tSysTimeFloat()-lastkey-timeout;
-            if( helpAlpha > 1 )
-            {
-                helpAlpha = 1;
+                    rTextField c(-.95f,menuBot-.04f,rCHEIGHT_NORMAL, sr_fontMenu);
+                    c.SetWidth(1.9f-items[selected]->SpaceRight());
+                    c.EnableLineWrap();
+                    c << items[selected]->Help();
+                }
             }
-
-            disphelp = helpAlpha > 0;
-            if ( items[selected]->DisplayHelp( disphelp, menuBot, helpAlpha ) )
-            {
-                if (sr_alphaBlend)
-                    Color(1,.8,.8, helpAlpha);
-                else
-                    Color(helpAlpha,
-                          .8*helpAlpha,
-                          .8*helpAlpha);
-
-                rTextField c(-.95f,menuBot-.04f,rCHEIGHT_NORMAL, sr_fontMenu);
-                c.SetWidth(1.9f-items[selected]->SpaceRight());
-                c.EnableLineWrap();
-                c << items[selected]->Help();
-            }
-        }
-        else
-#endif
-            if ( !sr_glOut )
+            else if ( !sr_glOut )
             {
                 tDelay( 10000 );
             }
-
-#ifndef DEDICATED
-        rSysDep::SwapGL();
+        });
 #endif
     }
 
@@ -1900,15 +1895,9 @@ bool uMenu::Message(const tOutput& message, const tOutput& interpretation, REAL 
     rTextField::SetDefaultColor( tColor(1,1,1,1) );
     rTextField::SetBlendColor( tColor(1,1,1,1) );
 
-    rSysDep::ClearGL();
-    rSysDep::SwapGL();
-    //    if (sr_glOut)
-    //    {
-    //        rFont::s_defaultFont.Select();
-    //        rFont::s_defaultFontSmall.Select();
-    //    }
-    rSysDep::ClearGL();
-    rSysDep::SwapGL();
+    // Clear both front and back buffers for clean screen initialization
+    rRenderFrame([](){});
+    rRenderFrame([](){});
 
     double timeout = tSysTimeFloat() + to;
     double ignoreInput = tSysTimeFloat() + .5;
@@ -1967,87 +1956,88 @@ bool uMenu::Message(const tOutput& message, const tOutput& interpretation, REAL 
             }
             if ( sr_glOut )
             {
-                sr_ResetRenderState(true);
-                rViewport::s_viewportFullscreen.Select();
+                rRenderFrame([&]() {
+                    sr_ResetRenderState(true);
+                    rViewport::s_viewportFullscreen.Select();
 
-                rSysDep::ClearGL();
+                    // GenericBackground();
+                    static rFileTexture background( rTextureGroups::TEX_FONT, "textures/message_background.png" );
+                    background.Select();
 
-                // GenericBackground();
-                static rFileTexture background( rTextureGroups::TEX_FONT, "textures/message_background.png" );
-                background.Select();
+                    Color(1,1,1);
 
-                Color(1,1,1);
+                    BeginQuads();
+                    TexCoord(0,0);
+                    Vertex(-1,1);
+                    TexCoord(1,0);
+                    Vertex(1,1);
+                    TexCoord(1,1);
+                    Vertex(1,-1);
+                    TexCoord(0,1);
+                    Vertex(-1,-1);
+                    RenderEnd();
 
-                BeginQuads();
-                TexCoord(0,0);
-                Vertex(-1,1);
-                TexCoord(1,0);
-                Vertex(1,1);
-                TexCoord(1,1);
-                Vertex(1,-1);
-                TexCoord(0,1);
-                Vertex(-1,-1);
-                RenderEnd();
+                    //16*3/640.0, 32*3/480.0
+                    REAL w=0.1*(REAL(sr_screenHeight)/sr_screenWidth),h=0.2;
 
-                //16*3/640.0, 32*3/480.0
-                REAL w=0.1*(REAL(sr_screenHeight)/sr_screenWidth),h=0.2;
+                    //REAL middle=-.6;
 
-                //REAL middle=-.6;
-
-                tString m(message);
-                int len = tColoredString::RemoveColors(m).Len();
-                float maxWidth = 4.8;
-                if (w * len > maxWidth)
-                {
-                    h = h * maxWidth / (w * len);
-                    w = maxWidth / len;
-                }
-
-                Color(1,1,1);
-                DisplayText(0,.8,w,message,sr_fontError);
-
-                //16/640.0
-                w = 1/30.0*(REAL(sr_screenHeight)/sr_screenWidth);
-                h = 32/480.0;
-
-                REAL center = .4;
-                if (offset >= lines.size()) offset = lines.size() - 1;
-                {
-                    rTextField c(-.9,.6, h, sr_fontError);
-                    c.EnableLineWrap();
-                    c.SetWidth(1.8);
-
-                    for (unsigned i = offset; i < lines.size(); ++i)
-                        c << lines[i] << "\n";
-
-                    center = (c.GetBottom()+1)/4;
-                }
-
-                // determite best display size for animation, asuming it is 64 pixels high
-                {
-                    int middleY = int( sr_screenHeight * center );
-                    int maxHeight = middleY - 5 - sr_screenHeight/20;
-                    int maxWidth = sr_screenWidth/2 - 10;
-                    int height = 32;
-                    int width = height*2;
-                    int scale = 1;
-                    while( ( scale + 1) * height + 1 < maxHeight && ( scale + 1 ) * width < maxWidth )
+                    tString m(message);
+                    int len = tColoredString::RemoveColors(m).Len();
+                    float maxWidth = 4.8;
+                    if (w * len > maxWidth)
                     {
-                        scale++;
+                        h = h * maxWidth / (w * len);
+                        w = maxWidth / len;
                     }
-                    height *= scale;
-                    width  *= scale;
-                    REAL wr = 2*width/REAL(sr_screenWidth);
-                    REAL hr = 2*height/REAL(sr_screenHeight);
-                    REAL c = (center*2)-1;
 
-                    tRectangle ani = tRectangle( tCoord(-wr, c-hr), tCoord(wr, c+hr) );
-                    player.Render( ani );
-                }
+                    Color(1,1,1);
+                    DisplayText(0,.8,w,message,sr_fontError);
 
+                    //16/640.0
+                    w = 1/30.0*(REAL(sr_screenHeight)/sr_screenWidth);
+                    h = 32/480.0;
 
+                    REAL center = .4;
+                    if (offset >= lines.size()) offset = lines.size() - 1;
+                    {
+                        rTextField c(-.9,.6, h, sr_fontError);
+                        c.EnableLineWrap();
+                        c.SetWidth(1.8);
+
+                        for (unsigned i = offset; i < lines.size(); ++i)
+                            c << lines[i] << "\n";
+
+                        center = (c.GetBottom()+1)/4;
+                    }
+
+                    // determite best display size for animation, asuming it is 64 pixels high
+                    {
+                        int middleY = int( sr_screenHeight * center );
+                        int maxHeight = middleY - 5 - sr_screenHeight/20;
+                        int maxWidth = sr_screenWidth/2 - 10;
+                        int height = 32;
+                        int width = height*2;
+                        int scale = 1;
+                        while( ( scale + 1) * height + 1 < maxHeight && ( scale + 1 ) * width < maxWidth )
+                        {
+                            scale++;
+                        }
+                        height *= scale;
+                        width  *= scale;
+                        REAL wr = 2*width/REAL(sr_screenWidth);
+                        REAL hr = 2*height/REAL(sr_screenHeight);
+                        REAL c = (center*2)-1;
+
+                        tRectangle ani = tRectangle( tCoord(-wr, c-hr), tCoord(wr, c+hr) );
+                        player.Render( ani );
+                    }
+                });
             }
-            rSysDep::SwapGL();
+            else
+            {
+                rSysDep::SwapGL();
+            }
             tAdvanceFrame();
         }
     }

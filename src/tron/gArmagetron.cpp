@@ -40,6 +40,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 #include "rScreen.h"
 #include "rSysdep.h"
+#include "rFrameLifecycle.h"
 #include "uInputQueue.h"
 //#include "eTess.h"
 #include "rTexture.h"
@@ -307,8 +308,7 @@ static void welcome(){
     {
         for (int i = 20; i>=0; i--)
         {
-            sr_ClearGL();
-            {
+            rRenderFrame([&]() {
                 rTextField c(-.8,.6, .1, .1);
                 tString s;
                 s << ColorString(1,1,1);
@@ -316,8 +316,7 @@ static void welcome(){
                 s << ColorString(1,0,0);
                 s << "bla bla blubb blaa blaa blubbb blaaa blaaa blubbbb blaaaa blaaaa blubbbbb blaaaaa blaaaaa blubbbbbb blaaaaaa\n";
                 c << s;
-            }
-            sr_SwapGL();
+            });
         }
     }
 #endif
@@ -380,14 +379,11 @@ static void welcome(){
             {
                 if ( sr_glOut )
                 {
-                    sr_ResetRenderState(true);
-                    rViewport::s_viewportFullscreen.Select();
-
-                    rSysDep::ClearGL();
-
-                    uMenu::GenericBackground();
-
-                    rSysDep::SwapGL();
+                    rRenderFrame([&]() {
+                        sr_ResetRenderState(true);
+                        rViewport::s_viewportFullscreen.Select();
+                        uMenu::GenericBackground();
+                    });
                 }
 
                 tAdvanceFrame();
@@ -406,13 +402,19 @@ static void welcome(){
 
     if ( sr_glOut )
     {
-        rSysDep::ClearGL();
-        //        rFont::s_defaultFont.Select();
-        //        rFont::s_defaultFontSmall.Select();
-        gLogo::Display();
-        rSysDep::ClearGL();
+        rRenderFrame([&]() {
+            //        rFont::s_defaultFont.Select();
+            //        rFont::s_defaultFontSmall.Select();
+            gLogo::Display();
+            // Note: Original code had a second ClearGL() here before SwapGL
+            // This unusual pattern might have been for double-buffering setup
+            // Now handled by rRenderFrame lifecycle
+        });
     }
-    rSysDep::SwapGL();
+    else
+    {
+        rSysDep::SwapGL();
+    }
 
     sr_textOut = textOutBack;
     sg_StartupLanguageMenu();

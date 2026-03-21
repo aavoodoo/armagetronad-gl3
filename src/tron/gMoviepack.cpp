@@ -57,6 +57,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "rModel.h"
 #include "rFont.h"
 #include "rSysdep.h"
+#include "rFrameLifecycle.h"
 #include "rViewport.h"
 #include "rShader.h"
 #include "eSound.h"
@@ -762,11 +763,11 @@ void gMoviepackMenuItem::Enter()
         gLogo::SetBig(true, true);
 
         // Render one frame to trigger texture creation before entering wait loop
-        sr_ResetRenderState(true);
-        rViewport::s_viewportFullscreen.Select();
-        rSysDep::ClearGL();
-        gLogo::Display();
-        rSysDep::SwapGL();
+        rRenderFrame([&]() {
+            sr_ResetRenderState(true);
+            rViewport::s_viewportFullscreen.Select();
+            gLogo::Display();
+        });
 
         // Flush pending input
         SDL_Event tEvent;
@@ -783,11 +784,11 @@ void gMoviepackMenuItem::Enter()
             }
 
             // Render title screen
-            sr_ResetRenderState(true);
-            rViewport::s_viewportFullscreen.Select();
-            rSysDep::ClearGL();
-            gLogo::Display();
-            rSysDep::SwapGL();
+            rRenderFrame([&]() {
+                sr_ResetRenderState(true);
+                rViewport::s_viewportFullscreen.Select();
+                gLogo::Display();
+            });
             tAdvanceFrame();
         }
 

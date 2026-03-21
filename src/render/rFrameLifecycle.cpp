@@ -25,6 +25,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 */
 
+#include "aa_config.h"
 #include "rFrameLifecycle.h"
 
 #ifndef DEDICATED
@@ -38,6 +39,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "rZoneRenderer.h"
 #include "rBloomRenderer.h"
 #include "rFont.h"
+#include "rSysdep.h"
 
 //=============================================================================
 // Frame lifecycle implementation
@@ -75,11 +77,43 @@ void rEndFrame()
     rRenderStats::Instance().EndFrame();
 }
 
+//=============================================================================
+// Frame wrapper functions (recommended API)
+//=============================================================================
+
+void rRenderFrame(std::function<void()> renderCallback)
+{
+    rSysDep::ClearGL();
+    rBeginFrame();
+    renderCallback();
+    rEndFrame();
+    rSysDep::SwapGL();
+}
+
+void rRenderFrameNoClear(std::function<void()> renderCallback)
+{
+    rBeginFrame();
+    renderCallback();
+    rEndFrame();
+    rSysDep::SwapGL();
+}
+
+void rRenderFrameNoSwap(std::function<void()> renderCallback)
+{
+    rSysDep::ClearGL();
+    rBeginFrame();
+    renderCallback();
+    rEndFrame();
+}
+
 #else // DEDICATED
 
 // Stub implementations for dedicated server
 
 void rBeginFrame() {}
 void rEndFrame() {}
+void rRenderFrame(std::function<void()> renderCallback) { renderCallback(); }
+void rRenderFrameNoClear(std::function<void()> renderCallback) { renderCallback(); }
+void rRenderFrameNoSwap(std::function<void()> renderCallback) { renderCallback(); }
 
 #endif // DEDICATED

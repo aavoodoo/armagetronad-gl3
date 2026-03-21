@@ -35,6 +35,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "nNetwork.h"
 
 #include "rSysdep.h"
+#include "rFrameLifecycle.h"
 #include "rScreen.h"
 #include "rConsole.h"
 #include "rRender.h"
@@ -239,10 +240,9 @@ void gServerBrowser::BrowseSpecialMaster( nServerInfoBase * master, char const *
     sr_con.fullscreen=true;
 
 #ifndef DEDICATED
-    rSysDep::SwapGL();
-    rSysDep::ClearGL();
-    rSysDep::SwapGL();
-    rSysDep::ClearGL();
+    // Clear both front and back buffers for clean screen initialization
+    rRenderFrame([](){});
+    rRenderFrame([](){});
 #endif
 
     bool to=sr_textOut;
@@ -302,10 +302,9 @@ void gServerBrowser::BrowseLAN()
     sr_con.fullscreen=true;
 
 #ifndef DEDICATED
-    rSysDep::SwapGL();
-    rSysDep::ClearGL();
-    rSysDep::SwapGL();
-    rSysDep::ClearGL();
+    // Clear both front and back buffers for clean screen initialization
+    rRenderFrame([](){});
+    rRenderFrame([](){});
 #endif
 
     bool to=sr_textOut;

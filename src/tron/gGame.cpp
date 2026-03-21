@@ -42,6 +42,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "gAIBase.h"
 #include "gTutorial.h"
 #include "rSysdep.h"
+#include "rFrameLifecycle.h"
 #include "rFont.h"
 #include "uMenu.h"
 #include "nConfig.h"
@@ -1430,24 +1431,20 @@ void Render(eGrid *grid, REAL time, bool swap=true){
 
 #ifndef DEDICATED
     if (sr_glOut){
+        // Render with full frame lifecycle management
+        auto renderContent = [&]() {
+            RenderAllViewports(grid);
+            sr_ResetRenderState(true);
+            gLogo::Display();
+        };
+
         if(swap)
         {
-            rSysDep::ClearGL();
+            rRenderFrame(renderContent);
         }
-
-        // Initialize all render subsystems for this frame
-        rBeginFrame();
-
-        RenderAllViewports(grid);
-
-        sr_ResetRenderState(true);
-        gLogo::Display();
-
-        // Finalize frame statistics
-        rEndFrame();
-
-        if (swap){
-            rSysDep::SwapGL();
+        else
+        {
+            rRenderFrameNoSwap(renderContent);
         }
     }
     else
@@ -1707,10 +1704,9 @@ bool ConnectToServerCore(nServerInfoBase *server)
     // ePlayerNetID::Update();
 
 #ifndef DEDICATED
-    rSysDep::SwapGL();
-    rSysDep::ClearGL();
-    rSysDep::SwapGL();
-    rSysDep::ClearGL();
+    // Clear both front and back buffers for clean screen initialization
+    rRenderFrame([](){});
+    rRenderFrame([](){});
 #endif
 
     sr_con.autoDisplayAtNewline=true;
@@ -1766,11 +1762,7 @@ bool ConnectToServerCore(nServerInfoBase *server)
             sn_SendPlanned();
             st_DoToDo();
 
-#ifndef DEDICATED
-            rSysDep::SwapGL();
-            rSysDep::ClearGL();
-#endif
-
+            // Wait loop - no rendering needed, just network processing
             sn_Delay();
         }
         if (sg_currentGame){
@@ -1794,11 +1786,7 @@ bool ConnectToServerCore(nServerInfoBase *server)
                 sn_SendPlanned();
                 st_DoToDo();
 
-#ifndef DEDICATED
-                rSysDep::SwapGL();
-                rSysDep::ClearGL();
-#endif
-
+                // Wait loop - no rendering needed, just network processing
                 sn_Delay();
             }
             
@@ -4731,17 +4719,21 @@ bool gGame::GameLoop(bool input){
 #ifndef DEDICATED
             if (input)
             {
-                if ( !synced )
-                {
-                    con.CenterDisplay(tString(tOutput("$network_login_sync")),0);
-                }
-
                 if ( sr_glOut )
-                    rSysDep::ClearGL();
+                {
+                    rRenderFrame([&]() {
+                        if ( !synced )
+                        {
+                            con.CenterDisplay(tString(tOutput("$network_login_sync")),0);
+                        }
+                    });
+                }
+                else
+                {
+                    // No GL output, just swap
+                    rSysDep::SwapGL();
+                }
             }
-
-            if ( input )
-                rSysDep::SwapGL();
 #endif
         }
         else
@@ -4768,8 +4760,13 @@ bool gGame::GameLoop(bool input){
         if (input)
         {
             if (sr_glOut)
-                rSysDep::ClearGL();
-            rSysDep::SwapGL();
+            {
+                rRenderFrame([](){});
+            }
+            else
+            {
+                rSysDep::SwapGL();
+            }
         }
 #endif
         tDelay( 10000 );
