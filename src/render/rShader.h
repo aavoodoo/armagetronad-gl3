@@ -106,12 +106,20 @@ public:
     static rShaderManager& Instance();
 
     //! Load all built-in shaders
+    //! @warning THREADING: Must only be called from the rendering thread
+    //! @warning Shader compilation is NOT thread-safe. Concurrent calls will
+    //! @warning cause resource conflicts, memory corruption, and crashes.
+    //! @note Typically called lazily on first draw or after context loss
     void LoadAll();
 
     //! Reload all shaders from files (hot-reload support)
+    //! @warning THREADING: Must only be called from the rendering thread
+    //! @warning Waits for GPU idle (glFinish) before recompiling shaders
     void Reload();
 
     //! Clear all shaders (call on context loss)
+    //! @warning THREADING: Must only be called from the rendering thread
+    //! @note This invalidates all shader pointers and resets the renderer cache
     void Clear();
 
     //! Get shader by name

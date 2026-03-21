@@ -352,9 +352,15 @@ static std::atomic<GLuint> s_currentProgram{0};
 
 void rShader::Use()
 {
+    // ITERATION 7: Clear uniform cache when switching to this shader
+    // This ensures uniform locations are re-queried if the shader was recompiled
     GLuint current = s_currentProgram.load(std::memory_order_relaxed);
     if (program_ && program_ != current)
     {
+        // Different program being bound - clear this shader's cache to be safe
+        // Handles edge case where shader was reloaded and locations changed
+        uniformCache_.clear();
+
         glUseProgram(program_);
         s_currentProgram.store(program_, std::memory_order_relaxed);
     }
@@ -600,6 +606,13 @@ void rShaderManager::Reload()
     }
 
     con << "Reloading shaders...\n";
+
+    // ITERATION 6: Wait for GPU to finish using old shaders before deletion
+    // CRITICAL: Prevents use-after-free if geometry is being rendered during reload
+    #ifndef DEDICATED
+    glFinish();  // Block until all GPU work completes
+    #endif
+
     Clear();
     LoadAll();
     con << "Shader reload complete.\n";

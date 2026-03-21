@@ -37,6 +37,8 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
     #include "rViewport.h"
     #include "rRenderState.h"
     #include "rRender.h"
+    #include "rShader.h"
+    #include "rBufferManager.h"
     #include "tConfiguration.h"
     #include "tRecorder.h"
     #include "tSysTime.h"
@@ -1165,25 +1167,66 @@ bool sr_InitDisplay(){
     return false;
 }
 
+//! Clean up all GL resources before destroying context
+//! CRITICAL: Must be called BEFORE destroying the GL context
+//! This ensures proper cleanup order: resources -> context -> window
+static void sr_CleanupGLResources()
+{
+    #ifndef DEDICATED
+    // Flush all pending GPU commands to ensure completion
+    glFlush();
+    glFinish();
+
+    // Clean up shader manager - releases all shader programs
+    rShaderManager::Instance().Clear();
+
+    // Clean up buffer manager - releases all VBOs/VAOs
+    rBufferManager::Instance().Clear();
+
+    // TODO: Add texture manager cleanup when available
+    // TODO: Add other GL resource cleanup as needed
+    #endif
+}
 
 void sr_ExitDisplay(){
     #ifndef DEDICATED
     rCallbackBeforeScreenModeChange::Exec();
 
-    if (sr_screen){
+    // CRITICAL FIX: Proper OpenGL cleanup order
+    // 1. Clean up GL resources
+    // 2. Destroy GL context
+    // 3. Destroy window
+    // This order prevents crashes and resource leaks on some drivers
+
+    if(sr_glcontext && sr_screen)
+    {
+        sr_LockSDL();
+
+        // Make context current for cleanup operations
+        SDL_GL_MakeCurrent(sr_screen, sr_glcontext);
+
+        // Clean up all GL resources BEFORE destroying context
+        sr_CleanupGLResources();
+
+        // Now destroy GL context
+        SDL_GL_DestroyContext(sr_glcontext);
+        sr_glcontext = nullptr;
+
+        sr_UnlockSDL();
+    }
+
+    // Finally destroy window
+    if (sr_screen)
+    {
         sr_LockSDL();
         // SDL3 cleanup
         SDL_SetWindowFullscreen(sr_screen, false);
         // SDL3: SDL_SetRelativeMouseMode → SDL_SetWindowRelativeMouseMode
         SDL_SetWindowRelativeMouseMode(sr_screen, false);
         SDL_DestroyWindow(sr_screen);
+        sr_screen = nullptr;
         sr_UnlockSDL();
     }
-
-    if(sr_glcontext)
-        // SDL3: SDL_GL_DeleteContext → SDL_GL_DestroyContext
-        SDL_GL_DestroyContext(sr_glcontext);
-    sr_glcontext = nullptr;
 
     #endif
 }

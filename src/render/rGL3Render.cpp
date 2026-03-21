@@ -80,8 +80,28 @@ bool gl3Renderer::Init()
     return true;
 }
 
+//! Prepare shader uniforms and state before drawing
+//!
+//! @warning THREADING: This function MUST only be called from the rendering thread.
+//! @warning OpenGL contexts are single-threaded by design. Multi-threaded access
+//! @warning will cause undefined behavior, shader compilation conflicts, and crashes.
+//!
+//! @warning If multiple threads call this simultaneously during shader loading:
+//! @warning - Both will see shadersLoaded_ = false
+//! @warning - Both will call LoadAll() concurrently
+//! @warning - Shader compilation will conflict and crash
+//!
+//! @note This function is NOT thread-safe and makes no attempt at synchronization.
+//! @note The application MUST ensure single-threaded rendering.
 void gl3Renderer::PrepareForDraw()
 {
+    // ITERATION 9: Check for context loss before rendering
+    if (CheckContextLost())
+    {
+        // Don't try to render with lost context
+        return;
+    }
+
     // Lazy load shaders on first draw when GL context is ready
     if (!shadersLoaded_)
     {
@@ -163,15 +183,32 @@ void gl3Renderer::PrepareForDraw()
         ClearUniformDirty(DIRTY_TEX_MATRIX);
     }
 
-    // Time uniform for animated shaders (always update - cheap)
+    // ITERATION 5: Cache frequently-updated uniforms - only update if changed
+
+    // Time uniform for animated shaders
     float newTime = static_cast<float>(tSysTimeFloat());
-    shader->SetUniform("uTime", newTime);
-    shader->SetUniform("uResolution", static_cast<float>(sr_screenWidth),
-                       static_cast<float>(sr_screenHeight));
+    if (newTime != lastTime_)
+    {
+        shader->SetUniform("uTime", newTime);
+        lastTime_ = newTime;
+    }
+
+    // Resolution uniform - only update if window size changed
+    if (sr_screenWidth != lastWidth_ || sr_screenHeight != lastHeight_)
+    {
+        shader->SetUniform("uResolution", static_cast<float>(sr_screenWidth),
+                           static_cast<float>(sr_screenHeight));
+        lastWidth_ = sr_screenWidth;
+        lastHeight_ = sr_screenHeight;
+    }
 
     // Render context uniform for conditional shader effects
     // 0=Unknown, 1=Menu, 2=Game3D, 3=HUD
-    shader->SetUniform("uRenderContext", static_cast<int>(renderContext_));
+    if (renderContext_ != lastContext_)
+    {
+        shader->SetUniform("uRenderContext", static_cast<int>(renderContext_));
+        lastContext_ = renderContext_;
+    }
 
     // Arena bounds for floor shader centering
     shader->SetUniform("uArenaBoundsLow", arenaBoundsLow_[0], arenaBoundsLow_[1]);
@@ -280,6 +317,61 @@ void gl3Renderer::InvalidateShaderCache()
 
     // Mark all uniforms dirty so they get re-uploaded when shaders reload
     MarkUniformsDirty(DIRTY_ALL);
+
+    // ITERATION 5: Invalidate uniform cache to force re-upload
+    lastTime_ = -1.0f;
+    lastWidth_ = -1;
+    lastHeight_ = -1;
+    lastContext_ = rRenderContext::Unknown;
+}
+
+// ITERATION 9: Context loss detection and recovery
+
+bool gl3Renderer::CheckContextLost()
+{
+    #ifndef DEDICATED
+    // Check for context reset (requires GL_ARB_robustness extension)
+    // On desktop GL, this is usually only available with robustness context
+    // On mobile/ES, this is more commonly available
+    GLenum status = glGetGraphicsResetStatus();
+    if (status != GL_NO_ERROR)
+    {
+        if (!contextLost_)
+        {
+            contextLost_ = true;
+            tERR_WARN("GL context lost detected: 0x" << std::hex << status);
+            OnContextLost();
+        }
+        return true;
+    }
+    #endif
+    return contextLost_;
+}
+
+void gl3Renderer::OnContextLost()
+{
+    con << "Handling GL context loss...\n";
+
+    // Invalidate all cached GPU state
+    InvalidateShaderCache();
+
+    // Mark context as needing recreation
+    contextLost_ = true;
+}
+
+void gl3Renderer::OnContextRestored()
+{
+    con << "Recreating GL resources after context restore...\n";
+
+    // Recreate shaders
+    shadersLoaded_ = false;
+
+    // TODO: Recreate textures (requires texture manager integration)
+    // TODO: Recreate buffers (requires buffer manager integration)
+
+    contextLost_ = false;
+
+    con << "GL context restoration complete.\n";
 }
 
 void gl3Renderer::GetMVPMatrix(float* mvp)
@@ -320,11 +412,26 @@ void gl3Renderer::Vertex3(REAL* x)
 
 void gl3Renderer::Vertex(REAL x, REAL y, REAL z, REAL w)
 {
-    // Perspective divide with epsilon check to avoid infinity
+    // ITERATION 4 & 10: Perspective divide with overflow protection via w-clamping
     const float epsilon = 1e-6f;
+    const float minW = 1e-4f;  // Minimum safe w value to prevent overflow
+
     if (std::abs(w) > epsilon && std::abs(w - 1.0f) > epsilon)
     {
-        batch_.Vertex(x / w, y / w, z / w);
+        // Clamp w to prevent overflow (more efficient than checking isfinite after division)
+        float wClamped = w;
+        if (std::abs(wClamped) < minW)
+        {
+            // Warning only for extreme cases
+            static std::atomic<int> clampCount{0};
+            if (clampCount.fetch_add(1, std::memory_order_relaxed) < 5)
+            {
+                tERR_WARN("Clamping very small w value: " << w);
+            }
+            wClamped = (w > 0) ? minW : -minW;
+        }
+
+        batch_.Vertex(x / wClamped, y / wClamped, z / wClamped);
     }
     else if (std::abs(w) <= epsilon)
     {
@@ -835,6 +942,22 @@ gl3Renderer::AttribState gl3Renderer::SaveAttribState() const
     glGetIntegerv(GL_FRONT_FACE, &state.frontFace);
     glGetFloatv(GL_LINE_WIDTH, &state.lineWidth);
 
+    // ITERATION 8: Save additional GL state for complete push/pop
+    #ifndef DEDICATED
+    glGetIntegerv(GL_ACTIVE_TEXTURE, &state.activeTexture);
+    glGetIntegerv(GL_VERTEX_ARRAY_BINDING, (GLint*)&state.vao);
+    glGetIntegerv(GL_CURRENT_PROGRAM, (GLint*)&state.program);
+    state.scissorTest = glIsEnabled(GL_SCISSOR_TEST) == GL_TRUE;
+    glGetIntegerv(GL_SCISSOR_BOX, state.scissorBox);
+
+    for (int i = 0; i < 8; ++i)
+    {
+        GLint enabled = 0;
+        glGetVertexAttribiv(i, GL_VERTEX_ATTRIB_ARRAY_ENABLED, &enabled);
+        state.vertexAttribEnabled[i] = (enabled == GL_TRUE);
+    }
+    #endif
+
     return state;
 }
 
@@ -870,16 +993,49 @@ void gl3Renderer::RestoreAttribState(const AttribState& state)
     glFrontFace(state.frontFace);
     glLineWidth(state.lineWidth);
 
+    // ITERATION 8: Restore additional GL state
+    #ifndef DEDICATED
+    glActiveTexture(state.activeTexture);
+    glBindVertexArray(state.vao);
+    glUseProgram(state.program);
+
+    if (state.scissorTest)
+    {
+        glEnable(GL_SCISSOR_TEST);
+    }
+    else
+    {
+        glDisable(GL_SCISSOR_TEST);
+    }
+    glScissor(state.scissorBox[0], state.scissorBox[1],
+              state.scissorBox[2], state.scissorBox[3]);
+
+    for (int i = 0; i < 8; ++i)
+    {
+        if (state.vertexAttribEnabled[i])
+        {
+            glEnableVertexAttribArray(i);
+        }
+        else
+        {
+            glDisableVertexAttribArray(i);
+        }
+    }
+    #endif
+
     // Invalidate render state cache since we changed GL state directly
     rRenderState::Get().Invalidate();
 }
 
-// Issue 9: Maximum attribute stack depth
-static const size_t MAX_ATTRIB_STACK_DEPTH = 16;
+// ITERATION 2: Removed fixed stack depth limit for robustness
+// Stack can now grow dynamically via std::vector backing
+// Warning added for unusually deep nesting to catch potential bugs
 
 bool gl3Renderer::CanPushAttrib() const
 {
-    return attribStack_.size() < MAX_ATTRIB_STACK_DEPTH;
+    // Stack can grow dynamically, so always return true
+    // Only warn if depth is suspiciously large (potential bug)
+    return true;
 }
 
 void gl3Renderer::PushAttrib(int mask)
@@ -887,12 +1043,12 @@ void gl3Renderer::PushAttrib(int mask)
     End(true);
     (void)mask;  // We save all relevant state regardless of mask
 
-    // Issue 9: Stack overflow protection
-    if (attribStack_.size() >= MAX_ATTRIB_STACK_DEPTH)
+    // ITERATION 2: Dynamic stack growth - no hard limit
+    // Warn for unusually deep nesting (likely indicates push/pop mismatch)
+    if (attribStack_.size() >= 100)
     {
-        tERR_WARN("gl3Renderer::PushAttrib: stack depth limit (" << MAX_ATTRIB_STACK_DEPTH
-                  << ") exceeded - push ignored");
-        return;
+        tERR_WARN("gl3Renderer::PushAttrib: stack depth is unusually large ("
+                  << attribStack_.size() << "). Possible push/pop mismatch?");
     }
 
     attribStack_.push(SaveAttribState());

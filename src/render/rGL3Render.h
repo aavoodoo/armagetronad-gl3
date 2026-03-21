@@ -98,6 +98,13 @@ public:
     //! to prevent use of dangling pointers
     void InvalidateShaderCache();
 
+    // ITERATION 9: Context loss detection
+    //! Mark context as lost (called from external event handlers)
+    void OnContextLost();
+
+    //! Recreate resources after context restore
+    void OnContextRestored();
+
     // Vertex operations
     virtual void Vertex(REAL x, REAL y) override;
     virtual void Vertex(REAL x, REAL y, REAL z) override;
@@ -306,12 +313,25 @@ private:
     // Render context for shader effects
     rRenderContext renderContext_ = rRenderContext::Unknown;
 
+    // ITERATION 5: Cache for frequently-updated uniforms
+    float lastTime_ = -1.0f;
+    int lastWidth_ = -1;
+    int lastHeight_ = -1;
+    rRenderContext lastContext_ = rRenderContext::Unknown;
+
     // Arena bounds for shader effects (floor centering)
     float arenaBoundsLow_[2] = {0.0f, 0.0f};
     float arenaBoundsHigh_[2] = {0.0f, 0.0f};
 
     // Shader management
     bool shadersLoaded_;
+
+    // ITERATION 9: Context loss detection
+    bool contextLost_ = false;
+
+    //! Check if GL context was lost
+    //! @return true if context is lost and needs recreation
+    bool CheckContextLost();
 
     // Issue 4: Uniform dirty flags for caching - only upload when changed
     // Bitmask for dirty state tracking
@@ -361,6 +381,14 @@ private:
         bool alphaTestEnabled;
         float alphaRef;
         int alphaFunc;
+
+        // ITERATION 8: Additional GL state for complete save/restore
+        int activeTexture = 0;          // GL_ACTIVE_TEXTURE
+        unsigned int vao = 0;            // GL_VERTEX_ARRAY_BINDING
+        unsigned int program = 0;        // GL_CURRENT_PROGRAM
+        bool scissorTest = false;        // GL_SCISSOR_TEST
+        int scissorBox[4] = {0, 0, 0, 0}; // GL_SCISSOR_BOX
+        bool vertexAttribEnabled[8] = {false}; // Per-attribute enable state
     };
     std::stack<AttribState, std::vector<AttribState>> attribStack_;
 
