@@ -29,6 +29,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 #ifndef DEDICATED
 #include "rGL.h"
+#include "rRenderStateCache.h"  // ITERATION 14: State cache consolidation
 #endif
 
 #include <algorithm>
@@ -175,30 +176,19 @@ void rRenderQueue::ApplyPhaseState(rRenderPhase phase)
 #ifndef DEDICATED
     const rPhaseConfig& config = rGetPhaseConfig(phase);
 
+    // ITERATION 14: Use state cache instead of direct GL calls
+    rRenderStateCache& cache = rRenderStateCache::Instance();
+
     // Depth test
-    if (config.depthTest)
-    {
-        glEnable(GL_DEPTH_TEST);
-    }
-    else
-    {
-        glDisable(GL_DEPTH_TEST);
-    }
+    cache.SetDepthTest(config.depthTest);
 
     // Depth write
-    glDepthMask(config.depthWrite ? GL_TRUE : GL_FALSE);
+    cache.SetDepthWrite(config.depthWrite);
 
     // Blending
-    if (config.blend)
-    {
-        glEnable(GL_BLEND);
-    }
-    else
-    {
-        glDisable(GL_BLEND);
-    }
+    cache.SetBlend(config.blend);
 
-    // Clear depth if needed
+    // Clear depth if needed (no caching for glClear)
     if (config.clearDepth)
     {
         glClear(GL_DEPTH_BUFFER_BIT);
@@ -217,6 +207,9 @@ void rRenderQueue::ApplyRenderState(const rRenderStateKey& state)
         return;
     }
 
+    // ITERATION 14: Use state cache for blend function
+    rRenderStateCache& cache = rRenderStateCache::Instance();
+
     // Texture
     if (state.flags & rRenderStateKey::UseTexture)
     {
@@ -227,23 +220,23 @@ void rRenderQueue::ApplyRenderState(const rRenderStateKey& state)
         glBindTexture(GL_TEXTURE_2D, 0);
     }
 
-    // Blend function based on blend mode
+    // Blend function based on blend mode (use state cache)
     switch (state.blendMode)
     {
     case rBlendMode::Opaque:
-        glBlendFunc(GL_ONE, GL_ZERO);
+        cache.SetBlendFunc(GL_ONE, GL_ZERO);
         break;
     case rBlendMode::Alpha:
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        cache.SetBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         break;
     case rBlendMode::Additive:
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+        cache.SetBlendFunc(GL_SRC_ALPHA, GL_ONE);
         break;
     case rBlendMode::Multiply:
-        glBlendFunc(GL_DST_COLOR, GL_ZERO);
+        cache.SetBlendFunc(GL_DST_COLOR, GL_ZERO);
         break;
     case rBlendMode::PremultipliedAlpha:
-        glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+        cache.SetBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
         break;
     }
 

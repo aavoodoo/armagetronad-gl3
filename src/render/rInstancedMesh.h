@@ -93,6 +93,10 @@ private:
 
     std::vector<rInstanceData> instances_;  //!< Instance data for current frame
 
+    // ITERATION 13: Instance buffer pre-allocation to avoid per-frame orphaning
+    size_t instanceVboCapacity_;            //!< Allocated capacity in instance VBO
+    static constexpr float CAPACITY_FACTOR = 1.5f;  //!< Headroom multiplier (50% extra)
+
     //! Setup vertex attributes for instanced rendering
     void SetupAttributes(int vertexSize);
 };

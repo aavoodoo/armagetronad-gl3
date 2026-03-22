@@ -246,17 +246,22 @@ bool rShader::Load(const char* vertexSrc, const char* fragmentSrc)
     // Check link status
     GLint linkStatus;
     glGetProgramiv(program_, GL_LINK_STATUS, &linkStatus);
+
+    // Check link info log for errors
+    GLint logLength;
+    glGetProgramiv(program_, GL_INFO_LOG_LENGTH, &logLength);
+    if (logLength > 1)
+    {
+        std::string log(logLength, '\0');
+        glGetProgramInfoLog(program_, logLength, nullptr, &log[0]);
+        if (!linkStatus)
+        {
+            tERR_WARN("Shader link ERROR: " << log);
+        }
+    }
+
     if (!linkStatus)
     {
-        GLint logLength;
-        glGetProgramiv(program_, GL_INFO_LOG_LENGTH, &logLength);
-        if (logLength > 0)
-        {
-            std::string log(logLength, '\0');
-            glGetProgramInfoLog(program_, logLength, nullptr, &log[0]);
-            // Issue 16: Use tERR_WARN for consistent error reporting
-            tERR_WARN("Shader link error: " << log);
-        }
         glDeleteProgram(program_);
         glDeleteShader(vertexShader_);
         glDeleteShader(fragmentShader_);
@@ -264,6 +269,20 @@ bool rShader::Load(const char* vertexSrc, const char* fragmentSrc)
         vertexShader_ = 0;
         fragmentShader_ = 0;
         return false;
+    }
+
+    // ITERATION 14: Bind UBO uniform blocks to binding points
+    // After linking, we need to associate uniform block indices with binding points
+    GLuint perFrameIndex = glGetUniformBlockIndex(program_, "PerFrameData");
+    if (perFrameIndex != GL_INVALID_INDEX)
+    {
+        glUniformBlockBinding(program_, perFrameIndex, 0);  // Bind to point 0
+    }
+
+    GLuint lightingIndex = glGetUniformBlockIndex(program_, "LightingData");
+    if (lightingIndex != GL_INVALID_INDEX)
+    {
+        glUniformBlockBinding(program_, lightingIndex, 1);  // Bind to point 1
     }
 
     return true;
@@ -327,18 +346,23 @@ unsigned int rShader::CompileShader(unsigned int type, const char* source)
     // Check compile status
     GLint compileStatus;
     glGetShaderiv(shader, GL_COMPILE_STATUS, &compileStatus);
+
+    // Check compile info log for errors
+    GLint logLength;
+    glGetShaderiv(shader, GL_INFO_LOG_LENGTH, &logLength);
+    if (logLength > 1)  // > 1 because empty log might have null terminator
+    {
+        std::string log(logLength, '\0');
+        glGetShaderInfoLog(shader, logLength, nullptr, &log[0]);
+        const char* typeName = (type == GL_VERTEX_SHADER) ? "vertex" : "fragment";
+        if (!compileStatus)
+        {
+            tERR_WARN("Shader compile ERROR (" << typeName << "): " << log);
+        }
+    }
+
     if (!compileStatus)
     {
-        GLint logLength;
-        glGetShaderiv(shader, GL_INFO_LOG_LENGTH, &logLength);
-        if (logLength > 0)
-        {
-            std::string log(logLength, '\0');
-            glGetShaderInfoLog(shader, logLength, nullptr, &log[0]);
-            const char* typeName = (type == GL_VERTEX_SHADER) ? "vertex" : "fragment";
-            // Issue 16: Use tERR_WARN for consistent error reporting
-            tERR_WARN("Shader compile error (" << typeName << "): " << log);
-        }
         glDeleteShader(shader);
         return 0;
     }
@@ -498,6 +522,7 @@ static bool LoadUberShaderWithFallback(rShader& shader,
             << ", using embedded fallback\n";
         vertexSrc = embeddedVertex;
     }
+
     if (fragmentSrc.empty())
     {
         con << "Shader file not found: " << fragmentFile

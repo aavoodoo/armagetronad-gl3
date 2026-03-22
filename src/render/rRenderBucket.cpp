@@ -36,23 +36,29 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 //=============================================================================
 
 rRenderBucket::rRenderBucket()
-    : triangleVAO_(0)
+    : useIndexedRendering_(false)  // ITERATION 12: DISABLED due to rendering bugs
+    , triangleVAO_(0)
     , triangleVBO_(0)
+    , triangleIBO_(0)
     , lineVAO_(0)
     , lineVBO_(0)
     , uploadedTriangleCount_(0)
     , uploadedLineCount_(0)
+    , uploadedIndexCount_(0)
 {
 }
 
 rRenderBucket::rRenderBucket(const rRenderStateKey& state)
     : state_(state)
+    , useIndexedRendering_(false)  // ITERATION 12: DISABLED due to rendering bugs
     , triangleVAO_(0)
     , triangleVBO_(0)
+    , triangleIBO_(0)
     , lineVAO_(0)
     , lineVBO_(0)
     , uploadedTriangleCount_(0)
     , uploadedLineCount_(0)
+    , uploadedIndexCount_(0)
 {
 }
 
@@ -65,19 +71,26 @@ rRenderBucket::rRenderBucket(rRenderBucket&& other) noexcept
     : state_(other.state_)
     , triangleVertices_(std::move(other.triangleVertices_))
     , lineVertices_(std::move(other.lineVertices_))
+    , triangleIndices_(std::move(other.triangleIndices_))
+    , useIndexedRendering_(other.useIndexedRendering_)
     , triangleVAO_(other.triangleVAO_)
     , triangleVBO_(other.triangleVBO_)
+    , triangleIBO_(other.triangleIBO_)
     , lineVAO_(other.lineVAO_)
     , lineVBO_(other.lineVBO_)
     , uploadedTriangleCount_(other.uploadedTriangleCount_)
     , uploadedLineCount_(other.uploadedLineCount_)
+    , uploadedIndexCount_(other.uploadedIndexCount_)
 {
     other.triangleVAO_ = 0;
     other.triangleVBO_ = 0;
+    other.triangleIBO_ = 0;
     other.lineVAO_ = 0;
     other.lineVBO_ = 0;
     other.uploadedTriangleCount_ = 0;
     other.uploadedLineCount_ = 0;
+    other.uploadedIndexCount_ = 0;
+    other.useIndexedRendering_ = false;
 }
 
 rRenderBucket& rRenderBucket::operator=(rRenderBucket&& other) noexcept
@@ -89,19 +102,26 @@ rRenderBucket& rRenderBucket::operator=(rRenderBucket&& other) noexcept
         state_ = other.state_;
         triangleVertices_ = std::move(other.triangleVertices_);
         lineVertices_ = std::move(other.lineVertices_);
+        triangleIndices_ = std::move(other.triangleIndices_);
+        useIndexedRendering_ = other.useIndexedRendering_;
         triangleVAO_ = other.triangleVAO_;
         triangleVBO_ = other.triangleVBO_;
+        triangleIBO_ = other.triangleIBO_;
         lineVAO_ = other.lineVAO_;
         lineVBO_ = other.lineVBO_;
         uploadedTriangleCount_ = other.uploadedTriangleCount_;
         uploadedLineCount_ = other.uploadedLineCount_;
+        uploadedIndexCount_ = other.uploadedIndexCount_;
 
         other.triangleVAO_ = 0;
         other.triangleVBO_ = 0;
+        other.triangleIBO_ = 0;
         other.lineVAO_ = 0;
         other.lineVBO_ = 0;
         other.uploadedTriangleCount_ = 0;
         other.uploadedLineCount_ = 0;
+        other.uploadedIndexCount_ = 0;
+        other.useIndexedRendering_ = false;
     }
     return *this;
 }
@@ -116,6 +136,8 @@ void rRenderBucket::Clear()
 {
     triangleVertices_.clear();
     lineVertices_.clear();
+    triangleIndices_.clear();       // ITERATION 12: Clear indices
+    // ITERATION 12: Keep useIndexedRendering_ = true (always use indexed mode)
 }
 
 void rRenderBucket::AddTriangles(const rVertex20* vertices, size_t count)
@@ -133,12 +155,13 @@ void rRenderBucket::AddTriangle(const rVertex20& v0, const rVertex20& v1, const 
 void rRenderBucket::AddQuad(const rVertex20& v0, const rVertex20& v1, const rVertex20& v2,
                             const rVertex20& v3)
 {
-    // First triangle: v0, v1, v2
+    // ITERATION 12 DISABLED: Indexed rendering has bugs - use traditional approach
+    // Triangle 1: v0, v1, v2
     triangleVertices_.push_back(v0);
     triangleVertices_.push_back(v1);
     triangleVertices_.push_back(v2);
 
-    // Second triangle: v0, v2, v3
+    // Triangle 2: v0, v2, v3
     triangleVertices_.push_back(v0);
     triangleVertices_.push_back(v2);
     triangleVertices_.push_back(v3);
@@ -276,6 +299,29 @@ bool rRenderBucket::Upload()
             uploadedTriangleCount_ = triangleVertices_.size();
             uploaded = true;
         }
+
+        // ITERATION 12: Upload index buffer if using indexed rendering
+        if (useIndexedRendering_ && !triangleIndices_.empty())
+        {
+            if (triangleIBO_ == 0)
+            {
+                glGenBuffers(1, &triangleIBO_);
+            }
+
+            if (triangleIndices_.size() != uploadedIndexCount_)
+            {
+                glBindVertexArray(triangleVAO_);
+                glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, triangleIBO_);
+                glBufferData(GL_ELEMENT_ARRAY_BUFFER,
+                             triangleIndices_.size() * sizeof(uint32_t),
+                             triangleIndices_.data(),
+                             GL_STREAM_DRAW);
+                // Note: Don't unbind IBO while VAO is bound (it's part of VAO state)
+                glBindVertexArray(0);
+                uploadedIndexCount_ = triangleIndices_.size();
+                uploaded = true;
+            }
+        }
     }
 
     // Upload lines if needed
@@ -311,7 +357,22 @@ void rRenderBucket::RenderTriangles()
     if (triangleVAO_ != 0 && !triangleVertices_.empty())
     {
         glBindVertexArray(triangleVAO_);
-        glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(triangleVertices_.size()));
+
+        // ITERATION 12: Use indexed rendering for quads, non-indexed for triangles
+        if (useIndexedRendering_ && !triangleIndices_.empty())
+        {
+            // Indexed rendering (IBO already bound to VAO)
+            glDrawElements(GL_TRIANGLES,
+                           static_cast<GLsizei>(triangleIndices_.size()),
+                           GL_UNSIGNED_INT,
+                           nullptr);
+        }
+        else
+        {
+            // Non-indexed rendering (triangles submitted directly)
+            glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(triangleVertices_.size()));
+        }
+
         glBindVertexArray(0);
     }
 #endif
@@ -342,6 +403,12 @@ void rRenderBucket::ReleaseGPU()
         glDeleteBuffers(1, &triangleVBO_);
         triangleVBO_ = 0;
     }
+    // ITERATION 12: Clean up index buffer
+    if (triangleIBO_ != 0)
+    {
+        glDeleteBuffers(1, &triangleIBO_);
+        triangleIBO_ = 0;
+    }
     if (lineVAO_ != 0)
     {
         glDeleteVertexArrays(1, &lineVAO_);
@@ -356,4 +423,5 @@ void rRenderBucket::ReleaseGPU()
 
     uploadedTriangleCount_ = 0;
     uploadedLineCount_ = 0;
+    uploadedIndexCount_ = 0;
 }

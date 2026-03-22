@@ -1006,10 +1006,12 @@ void rFontSTB::Render(const char* text)
             msdfShader->SetUniform("uOutlineWidth", 0.0f);
         }
 
-        // Build vertex data directly - 6 vertices per quad (2 triangles)
+        // ITERATION 12: Build vertex data with indexed rendering - 4 vertices per quad
         // Vertex format: x, y, u, v, r, g, b, a (8 floats per vertex)
         std::vector<float> vertices;
+        std::vector<uint32_t> indices;
         vertices.reserve(512);  // Pre-allocate for typical text
+        indices.reserve(768);   // Pre-allocate indices (6 per quad)
 
         float x = 0;
         float baseline = 0;
@@ -1040,39 +1042,40 @@ void rFontSTB::Render(const char* text)
                 float u1 = metrics.texU1;
                 float v1 = metrics.texV1;
 
-                // Triangle 1: top-left, top-right, bottom-right
-                // Top-left
+                // ITERATION 12: Emit 4 unique vertices instead of 6 duplicated
+                uint32_t baseIdx = static_cast<uint32_t>(vertices.size() / 8);
+
+                // Vertex 0: Top-left
                 vertices.push_back(x0); vertices.push_back(y0);
                 vertices.push_back(u0); vertices.push_back(v0);
                 vertices.push_back(currentColor[0]); vertices.push_back(currentColor[1]);
                 vertices.push_back(currentColor[2]); vertices.push_back(currentColor[3]);
-                // Top-right
+
+                // Vertex 1: Top-right
                 vertices.push_back(x1); vertices.push_back(y0);
                 vertices.push_back(u1); vertices.push_back(v0);
                 vertices.push_back(currentColor[0]); vertices.push_back(currentColor[1]);
                 vertices.push_back(currentColor[2]); vertices.push_back(currentColor[3]);
-                // Bottom-right
+
+                // Vertex 2: Bottom-right
                 vertices.push_back(x1); vertices.push_back(y1);
                 vertices.push_back(u1); vertices.push_back(v1);
                 vertices.push_back(currentColor[0]); vertices.push_back(currentColor[1]);
                 vertices.push_back(currentColor[2]); vertices.push_back(currentColor[3]);
 
-                // Triangle 2: top-left, bottom-right, bottom-left
-                // Top-left
-                vertices.push_back(x0); vertices.push_back(y0);
-                vertices.push_back(u0); vertices.push_back(v0);
-                vertices.push_back(currentColor[0]); vertices.push_back(currentColor[1]);
-                vertices.push_back(currentColor[2]); vertices.push_back(currentColor[3]);
-                // Bottom-right
-                vertices.push_back(x1); vertices.push_back(y1);
-                vertices.push_back(u1); vertices.push_back(v1);
-                vertices.push_back(currentColor[0]); vertices.push_back(currentColor[1]);
-                vertices.push_back(currentColor[2]); vertices.push_back(currentColor[3]);
-                // Bottom-left
+                // Vertex 3: Bottom-left
                 vertices.push_back(x0); vertices.push_back(y1);
                 vertices.push_back(u0); vertices.push_back(v1);
                 vertices.push_back(currentColor[0]); vertices.push_back(currentColor[1]);
                 vertices.push_back(currentColor[2]); vertices.push_back(currentColor[3]);
+
+                // 6 indices for 2 triangles: (0,1,2) and (0,2,3)
+                indices.push_back(baseIdx + 0);
+                indices.push_back(baseIdx + 1);
+                indices.push_back(baseIdx + 2);
+                indices.push_back(baseIdx + 0);
+                indices.push_back(baseIdx + 2);
+                indices.push_back(baseIdx + 3);
             }
 
             x += metrics.advance;
@@ -1081,15 +1084,23 @@ void rFontSTB::Render(const char* text)
 
         if (!vertices.empty())
         {
-            // Create temporary VAO/VBO for direct rendering
-            GLuint vao, vbo;
+            // ITERATION 12: Create temporary VAO/VBO/IBO for indexed rendering
+            GLuint vao, vbo, ibo;
             glGenVertexArrays(1, &vao);
             glGenBuffers(1, &vbo);
+            glGenBuffers(1, &ibo);
 
             glBindVertexArray(vao);
+
+            // Upload vertex data
             glBindBuffer(GL_ARRAY_BUFFER, vbo);
             glBufferData(GL_ARRAY_BUFFER, vertices.size() * sizeof(float),
                          vertices.data(), GL_STREAM_DRAW);
+
+            // Upload index data
+            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibo);
+            glBufferData(GL_ELEMENT_ARRAY_BUFFER, indices.size() * sizeof(uint32_t),
+                         indices.data(), GL_STREAM_DRAW);
 
             // Attribute layout: position(2), texcoord(2), color(4)
             const int stride = 8 * sizeof(float);
@@ -1103,12 +1114,14 @@ void rFontSTB::Render(const char* text)
             glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, stride, (void*)(2 * sizeof(float)));
             glEnableVertexAttribArray(2);
 
-            // Draw
-            glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(vertices.size() / 8));
+            // Draw using indexed rendering
+            glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(indices.size()),
+                           GL_UNSIGNED_INT, nullptr);
 
             // Cleanup
             glBindVertexArray(0);
             glDeleteBuffers(1, &vbo);
+            glDeleteBuffers(1, &ibo);
             glDeleteVertexArrays(1, &vao);
         }
 

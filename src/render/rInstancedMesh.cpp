@@ -41,6 +41,7 @@ rInstancedMesh::rInstancedMesh()
     , instanceVbo_(0)
     , vertexCount_(0)
     , indexCount_(0)
+    , instanceVboCapacity_(0)
 {
 }
 
@@ -73,6 +74,7 @@ void rInstancedMesh::Invalidate()
     }
     vertexCount_ = 0;
     indexCount_ = 0;
+    instanceVboCapacity_ = 0;  // ITERATION 13: Reset capacity
     instances_.clear();
 }
 
@@ -190,10 +192,26 @@ void rInstancedMesh::Render(GLenum primitiveType)
     // Prepare for VBO rendering
     sr_PrepareForVBODraw();
 
-    // Update instance buffer with current frame's data
+    // ITERATION 13: Pre-allocate instance buffer to avoid per-frame orphaning
+    size_t requiredInstances = instances_.size();
     glBindBuffer(GL_ARRAY_BUFFER, instanceVbo_);
-    glBufferData(GL_ARRAY_BUFFER, instances_.size() * sizeof(rInstanceData),
-                 instances_.data(), GL_DYNAMIC_DRAW);
+
+    if (requiredInstances > instanceVboCapacity_)
+    {
+        // Need to reallocate - allocate with 50% headroom to reduce future reallocations
+        instanceVboCapacity_ = static_cast<size_t>(requiredInstances * CAPACITY_FACTOR);
+
+        glBufferData(GL_ARRAY_BUFFER,
+                     instanceVboCapacity_ * sizeof(rInstanceData),
+                     nullptr,  // Allocate but don't upload yet
+                     GL_DYNAMIC_DRAW);
+    }
+
+    // Update data without reallocation (uses existing buffer)
+    glBufferSubData(GL_ARRAY_BUFFER,
+                    0,
+                    requiredInstances * sizeof(rInstanceData),
+                    instances_.data());
 
     // Bind VAO and draw
     glBindVertexArray(vao_);

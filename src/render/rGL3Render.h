@@ -42,6 +42,64 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 //! Maximum number of lights supported
 static const int GL3_MAX_LIGHTS = 2;
 
+//=============================================================================
+// ITERATION 14: Uniform Buffer Object (UBO) structures
+//=============================================================================
+
+//! Per-frame uniform data (std140 layout)
+//! Contains frequently-changing uniforms that are updated once per frame
+//! CRITICAL: std140 layout requires specific alignment - do not reorder!
+struct alignas(16) PerFrameUniforms
+{
+    // Matrices are naturally aligned to 16 bytes in std140
+    float uMVP[16];                          //! mat4: offset 0
+    float uModelView[16];                    //! mat4: offset 64
+    float uTexMatrix[16];                    //! mat4: offset 128
+    float uNormalMatrix[3][4];               //! mat3: offset 192 (stored as 3×vec4 in std140)
+
+    // vec2 arrays need vec2 alignment (8 bytes)
+    float uResolution[2];                    //! vec2: offset 240
+    float uArenaBoundsLow[2];                //! vec2: offset 248
+    float uArenaBoundsHigh[2];               //! vec2: offset 256
+
+    // Scalars packed together (4-byte alignment each)
+    float uTime;                             //! float: offset 264
+    int   uRenderContext;                    //! int: offset 268
+    int   uUseLighting;                      //! int: offset 272
+    int   uUseTexture;                       //! int: offset 276
+    int   uUseVertexColor;                   //! int: offset 280
+    int   uAlphaTest;                        //! int: offset 284
+    float uAlphaRef;                         //! float: offset 288
+    int   uAlphaFunc;                        //! int: offset 292
+    int   uColorMaterial;                    //! int: offset 296
+};
+
+//! Lighting uniform data (std140 layout)
+//! Contains lighting state that changes less frequently
+struct alignas(16) LightingUniforms
+{
+    alignas(16) float uAmbient[4];           //! Ambient light color (RGBA)
+
+    //! Light data (array of 2 lights)
+    struct alignas(16) LightData
+    {
+        alignas(16) float position[4];       //! Light position/direction (xyzw)
+        alignas(16) float diffuse[4];        //! Diffuse color (RGBA)
+        alignas(16) float specular[4];       //! Specular color (RGBA)
+        alignas(4)  int   enabled;           //! Light enabled flag
+        alignas(4)  int   _pad[3];           //! Padding to 16-byte alignment
+    } uLights[2];
+
+    //! Material properties
+    struct alignas(16) MaterialData
+    {
+        alignas(16) float diffuse[4];        //! Material diffuse color (RGBA)
+        alignas(16) float specular[4];       //! Material specular color (RGBA)
+        alignas(4)  float shininess;         //! Material shininess exponent
+        alignas(4)  int   _pad[3];           //! Padding to 16-byte alignment
+    } uMaterial;
+};
+
 //! Render context for shader effects
 //! Shaders can use this to apply effects only in appropriate contexts
 //! More specific contexts allow fine-grained control over effects
@@ -351,7 +409,12 @@ private:
     unsigned int uniformDirtyFlags_ = DIRTY_ALL;
 
     //! Mark specific uniforms as dirty
-    void MarkUniformsDirty(unsigned int flags) { uniformDirtyFlags_ |= flags; }
+    void MarkUniformsDirty(unsigned int flags) {
+        uniformDirtyFlags_ |= flags;
+        #ifndef DEDICATED
+        ubosDirty_ = true;  // ITERATION 14: Mark UBOs dirty when any uniform changes
+        #endif
+    }
 
     //! Clear dirty flag after uploading
     void ClearUniformDirty(unsigned int flags) { uniformDirtyFlags_ &= ~flags; }
@@ -361,6 +424,15 @@ private:
 
     // Track last shader used to detect shader changes (which require full uniform upload)
     rShader* lastShader_ = nullptr;
+
+    // ITERATION 14: Uniform Buffer Objects for optimized uniform uploads
+    unsigned int perFrameUBO_ = 0;      //! UBO for per-frame uniforms
+    unsigned int lightingUBO_ = 0;      //! UBO for lighting uniforms
+    bool ubosDirty_ = true;             //! Track if UBOs need upload
+    bool useUBOs_ = false;              //! Enable/disable UBO usage (fallback to individual uniforms)
+
+    //! Update UBOs with current state
+    void UpdateUBOs();
 
     // Software attribute stack (replaces deprecated glPushAttrib/glPopAttrib)
     struct AttribState

@@ -39,6 +39,8 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
     #include "rRender.h"
     #include "rShader.h"
     #include "rBufferManager.h"
+    #include "rRenderQueue.h"
+    #include "rBloomRenderer.h"
     #include "tConfiguration.h"
     #include "tRecorder.h"
     #include "tSysTime.h"
@@ -1177,14 +1179,25 @@ static void sr_CleanupGLResources()
     glFlush();
     glFinish();
 
-    // Clean up shader manager - releases all shader programs
+    // ITERATION 11: Complete GPU resource cleanup
+    // Cleanup order matters: resources that depend on others must be released first
+
+    // 1. Clean up render queue resources (may reference other resources)
+    rRenderQueue::Instance().ReleaseGPU();
+
+    // 2. Clean up bloom renderer (FBOs, textures)
+    rBloomRenderer::Instance().Release();
+
+    // 3. Unload all textures from GPU memory
+    rITexture::UnloadAll();
+
+    // 4. Clean up shader programs
     rShaderManager::Instance().Clear();
 
-    // Clean up buffer manager - releases all VBOs/VAOs
+    // 5. Clean up all VBOs/VAOs
     rBufferManager::Instance().Clear();
 
-    // TODO: Add texture manager cleanup when available
-    // TODO: Add other GL resource cleanup as needed
+    // Note: Wall geometry cleaned via RAII when game objects destroyed
     #endif
 }
 
