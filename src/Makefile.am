@@ -153,40 +153,40 @@ librender_a_SOURCES=${render_extra} render/rConsole.cpp render/rConsoleGraph.cpp
 	render/rTextureRenderTarget.cpp render/rTextureRenderTarget.h render/rGLuintObject.cpp render/rGLuintObject.h \
 	render/rWindow.h render/rWindow.cpp render/rGLContext.h \
 	render/rWindowSDL.h render/rWindowSDL.cpp render/rWindowNull.h \
-	render/rRenderState.h render/rRenderState.cpp \
-	render/rFontInterface.h render/rFontSTB.h render/rFontSTB.cpp \
+	render/gl3/utilities/rRenderState.h render/gl3/utilities/rRenderState.cpp \
+	render/rFontInterface.h render/gl3/fonts/rFontSTB.h render/gl3/fonts/rFontSTB.cpp \
 	render/rFontAtlas.h \
-	render/rMSDF.h render/rMSDF.cpp \
-	render/rMSDFShader.h \
-	render/rMatrixStack.h render/rMatrixStack.cpp \
-	render/rShader.h render/rShader.cpp \
-	render/rBufferManager.h render/rBufferManager.cpp \
-	render/rGL3Render.h render/rGL3Render.cpp \
-	render/rSpriteBatch.h render/rSpriteBatch.cpp \
+	render/gl3/fonts/rMSDF.h render/gl3/fonts/rMSDF.cpp \
+	render/gl3/rMSDFShader.h \
+	render/gl3/rMatrixStack.h render/gl3/rMatrixStack.cpp \
+	render/gl3/rShader.h render/gl3/rShader.cpp \
+	render/gl3/rBufferManager.h render/gl3/rBufferManager.cpp \
+	render/gl3/rGL3Render.h render/gl3/rGL3Render.cpp \
+	render/gl3/utilities/rSpriteBatch.h render/gl3/utilities/rSpriteBatch.cpp \
 	render/rRenderConfig.h \
 	render/rModelMesh.h render/rModelMesh.cpp \
 	render/rStaticMesh.h render/rStaticMesh.cpp \
-	render/rGeometryCollector.h render/rGeometryCollector.cpp \
-	render/rInstancedMesh.h render/rInstancedMesh.cpp \
+	render/gl3/geometry/rGeometryCollector.h render/gl3/geometry/rGeometryCollector.cpp \
+	render/gl3/utilities/rInstancedMesh.h render/gl3/utilities/rInstancedMesh.cpp \
 	render/rPackedVertex.h \
 	render/rWallGeometryBuffer.h \
-	render/rWallGeometryBufferGL3.h render/rWallGeometryBufferGL3.cpp \
-	render/rWallGeometryCollector.h render/rWallGeometryCollector.cpp \
+	render/gl3/geometry/rWallGeometryBufferGL3.h render/gl3/geometry/rWallGeometryBufferGL3.cpp \
+	render/gl3/geometry/rWallGeometryCollector.h render/gl3/geometry/rWallGeometryCollector.cpp \
 	render/rVertex.h \
-	render/rRenderBucket.h render/rRenderBucket.cpp \
-	render/rRenderQueue.h render/rRenderQueue.cpp \
-	render/rRenderStateCache.h render/rRenderStateCache.cpp \
-	render/rStreamBuffer.h render/rStreamBuffer.cpp \
-	render/rUberShader.h \
-	render/rRenderStats.h render/rRenderStats.cpp \
-	render/rSkyFloorRenderer.h render/rSkyFloorRenderer.cpp \
-	render/rZoneRenderer.h render/rZoneRenderer.cpp \
-	render/rEffectsRenderer.h render/rEffectsRenderer.cpp \
-	render/rCycleRenderer.h render/rCycleRenderer.cpp \
-	render/rHUDRenderer.h render/rHUDRenderer.cpp \
-	render/rFrameLifecycle.h render/rFrameLifecycle.cpp \
-	render/rBloomRenderer.h render/rBloomRenderer.cpp \
-	render/rBloomShader.h
+	render/gl3/utilities/rRenderBucket.h render/gl3/utilities/rRenderBucket.cpp \
+	render/gl3/utilities/rRenderQueue.h render/gl3/utilities/rRenderQueue.cpp \
+	render/gl3/utilities/rRenderStateCache.h render/gl3/utilities/rRenderStateCache.cpp \
+	render/gl3/utilities/rStreamBuffer.h render/gl3/utilities/rStreamBuffer.cpp \
+	render/gl3/rUberShader.h \
+	render/gl3/utilities/rRenderStats.h render/gl3/utilities/rRenderStats.cpp \
+	render/gl3/renderers/rSkyFloorRenderer.h render/gl3/renderers/rSkyFloorRenderer.cpp \
+	render/gl3/renderers/rZoneRenderer.h render/gl3/renderers/rZoneRenderer.cpp \
+	render/gl3/renderers/rEffectsRenderer.h render/gl3/renderers/rEffectsRenderer.cpp \
+	render/gl3/renderers/rCycleRenderer.h render/gl3/renderers/rCycleRenderer.cpp \
+	render/gl3/renderers/rHUDRenderer.h render/gl3/renderers/rHUDRenderer.cpp \
+	render/gl3/rFrameLifecycle.h render/gl3/rFrameLifecycle.cpp \
+	render/gl3/renderers/rBloomRenderer.h render/gl3/renderers/rBloomRenderer.cpp \
+	render/gl3/rBloomShader.h
 
 libtron_a_SOURCES=tron/gAIBase.cpp tron/gAIBase.h tron/gAICharacter.cpp tron/gAICharacter.h tron/gArena.cpp tron/gArena.h\
 	tron/gArmagetron.cpp tron/gCamera.cpp tron/gCamera.h tron/gCycle.cpp tron/gCycle.h tron/gCycleMovement.cpp\
@@ -261,7 +261,7 @@ endif
 libtools_a_CPPFLAGS = -iquote @srcdir@/thirdparty/binreloc
 libtools_a_CXXFLAGS  =$(AM_CXXFLAGS) $(CXXFLAGS_OURFILES) -iquote @srcdir@/tools -iquote @srcdir@/tools/values -iquote @srcdir@/resource -iquote @srcdir@/thirdparty/mathexpr -iquote @srcdir@/thirdparty/utf8 -iquote @srcdir@/protobuf -iquote protobuf
 libnetwork_a_CXXFLAGS=$(libtools_a_CXXFLAGS)  -iquote @srcdir@/network
-librender_a_CXXFLAGS =$(libtools_a_CXXFLAGS)  -iquote @srcdir@/render -iquote @srcdir@/thirdparty/stb
+librender_a_CXXFLAGS =$(libtools_a_CXXFLAGS)  -iquote @srcdir@/render -iquote @srcdir@/render/gl3 -iquote @srcdir@/render/gl3/renderers -iquote @srcdir@/render/gl3/geometry -iquote @srcdir@/render/gl3/utilities -iquote @srcdir@/render/gl3/fonts -iquote @srcdir@/thirdparty/stb
 libui_a_CXXFLAGS     =$(librender_a_CXXFLAGS) -iquote @srcdir@/ui -iquote @srcdir@/thirdparty/shttpd -iquote @srcdir@/thirdparty/scrap
 libengine_a_CXXFLAGS =$(libui_a_CXXFLAGS)     -iquote @srcdir@/network -iquote @srcdir@/engine -iquote @srcdir@/engine/sound -iquote @srcdir@/engine/sound/sdl_mixer -iquote @srcdir@/thirdparty/miniaudio
 libtron_a_CXXFLAGS   =$(libengine_a_CXXFLAGS) -iquote @srcdir@/thirdparty/particles -iquote @srcdir@/tron -iquote @srcdir@/tron/cockpit -iquote @srcdir@/tron/zone

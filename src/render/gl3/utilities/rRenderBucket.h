@@ -285,21 +285,15 @@ private:
     std::vector<rVertex20> triangleVertices_;
     std::vector<rVertex20> lineVertices_;
 
-    // ITERATION 12: Index buffer for quads (reduces vertex duplication by 33%)
-    std::vector<uint32_t> triangleIndices_;
-    bool useIndexedRendering_;
-
     // GPU resources
     uint32_t triangleVAO_;
     uint32_t triangleVBO_;
-    uint32_t triangleIBO_;  // ITERATION 12: Index buffer object
     uint32_t lineVAO_;
     uint32_t lineVBO_;
 
     // Upload tracking
     size_t uploadedTriangleCount_;
     size_t uploadedLineCount_;
-    size_t uploadedIndexCount_;  // ITERATION 12: Track uploaded index count
 
     void SetupVAO(uint32_t vao, uint32_t vbo);
 };

@@ -98,9 +98,9 @@ bool gl3Renderer::Init()
     // Shaders will be loaded lazily on first draw when GL context is ready
     shadersLoaded_ = false;
 
-    // ITERATION 14: UBOs DISABLED - shaders don't support them yet
+    // ITERATION 14: UBOs enabled - shaders now support uniform blocks
     #ifndef DEDICATED
-    useUBOs_ = false;
+    useUBOs_ = true;
     #endif
 
     return true;
@@ -147,23 +147,17 @@ void gl3Renderer::UpdateUBOs()
         perFrame.uNormalMatrix[col][3] = 0.0f;  // Padding for vec4 alignment
     }
 
+    perFrame.uTime = static_cast<float>(tSysTimeFloat());
     perFrame.uResolution[0] = static_cast<float>(sr_screenWidth);
     perFrame.uResolution[1] = static_cast<float>(sr_screenHeight);
-    perFrame.uArenaBoundsLow[0] = arenaBoundsLow_[0];
-    perFrame.uArenaBoundsLow[1] = arenaBoundsLow_[1];
-    perFrame.uArenaBoundsHigh[0] = arenaBoundsHigh_[0];
-    perFrame.uArenaBoundsHigh[1] = arenaBoundsHigh_[1];
-    perFrame.uTime = static_cast<float>(tSysTimeFloat());
     perFrame.uRenderContext = static_cast<int>(renderContext_);
-    perFrame.uUseLighting = lightingEnabled_ ? 1 : 0;
-    perFrame.uUseTexture = textureEnabled_ ? 1 : 0;
-    perFrame.uUseVertexColor = 1;  // Always enabled
-    perFrame.uAlphaTest = alphaTestEnabled_ ? 1 : 0;
-    perFrame.uAlphaRef = alphaRef_;
-    perFrame.uAlphaFunc = alphaFunc_;
-    perFrame.uColorMaterial = colorMaterialEnabled_ ? 1 : 0;
 
     // Upload PerFrameUniforms
+    if (perFrameUBO_ == 0)
+    {
+        tERR_WARN("UpdateUBOs called but PerFrame UBO not initialized");
+        return;
+    }
     glBindBuffer(GL_UNIFORM_BUFFER, perFrameUBO_);
     glBufferSubData(GL_UNIFORM_BUFFER, 0, sizeof(PerFrameUniforms), &perFrame);
 
@@ -187,6 +181,11 @@ void gl3Renderer::UpdateUBOs()
     lighting.uMaterial.shininess = material_.shininess;
 
     // Upload LightingUniforms
+    if (lightingUBO_ == 0)
+    {
+        tERR_WARN("UpdateUBOs called but Lighting UBO not initialized");
+        return;
+    }
     glBindBuffer(GL_UNIFORM_BUFFER, lightingUBO_);
     glBufferSubData(GL_UNIFORM_BUFFER, 0, sizeof(LightingUniforms), &lighting);
 
@@ -216,17 +215,67 @@ void gl3Renderer::PrepareForDraw()
     if (useUBOs_ && perFrameUBO_ == 0)
     {
         glGenBuffers(1, &perFrameUBO_);
-        glBindBuffer(GL_UNIFORM_BUFFER, perFrameUBO_);
-        glBufferData(GL_UNIFORM_BUFFER, sizeof(PerFrameUniforms), nullptr, GL_DYNAMIC_DRAW);
-        glBindBufferBase(GL_UNIFORM_BUFFER, 0, perFrameUBO_);  // Binding point 0
+        if (perFrameUBO_ == 0)
+        {
+            tERR_WARN("Failed to create PerFrame UBO - disabling UBOs entirely");
+            useUBOs_ = false;
+            // Mark uniforms dirty to force fallback path to upload
+            MarkUniformsDirty(DIRTY_ALL);
+        }
+        else
+        {
+            glBindBuffer(GL_UNIFORM_BUFFER, perFrameUBO_);
+            glBufferData(GL_UNIFORM_BUFFER, sizeof(PerFrameUniforms), nullptr, GL_DYNAMIC_DRAW);
+            glBindBufferBase(GL_UNIFORM_BUFFER, 0, perFrameUBO_);  // Binding point 0
+
+            GLenum err = glGetError();
+            if (err != GL_NO_ERROR)
+            {
+                tERR_WARN("GL error during PerFrame UBO creation: 0x" << std::hex << err << " - disabling UBOs entirely");
+                glDeleteBuffers(1, &perFrameUBO_);
+                perFrameUBO_ = 0;
+                useUBOs_ = false;
+                // Mark uniforms dirty to force fallback path to upload
+                MarkUniformsDirty(DIRTY_ALL);
+            }
+        }
     }
 
     if (useUBOs_ && lightingUBO_ == 0)
     {
         glGenBuffers(1, &lightingUBO_);
-        glBindBuffer(GL_UNIFORM_BUFFER, lightingUBO_);
-        glBufferData(GL_UNIFORM_BUFFER, sizeof(LightingUniforms), nullptr, GL_DYNAMIC_DRAW);
-        glBindBufferBase(GL_UNIFORM_BUFFER, 1, lightingUBO_);  // Binding point 1
+        if (lightingUBO_ == 0)
+        {
+            tERR_WARN("Failed to create Lighting UBO - disabling UBOs entirely");
+            // Clean up PerFrame UBO if it was created
+            if (perFrameUBO_ != 0)
+            {
+                glDeleteBuffers(1, &perFrameUBO_);
+                perFrameUBO_ = 0;
+            }
+            useUBOs_ = false;
+        }
+        else
+        {
+            glBindBuffer(GL_UNIFORM_BUFFER, lightingUBO_);
+            glBufferData(GL_UNIFORM_BUFFER, sizeof(LightingUniforms), nullptr, GL_DYNAMIC_DRAW);
+            glBindBufferBase(GL_UNIFORM_BUFFER, 1, lightingUBO_);  // Binding point 1
+
+            GLenum err = glGetError();
+            if (err != GL_NO_ERROR)
+            {
+                tERR_WARN("GL error during Lighting UBO creation: 0x" << std::hex << err << " - disabling UBOs entirely");
+                glDeleteBuffers(1, &lightingUBO_);
+                lightingUBO_ = 0;
+                // Clean up PerFrame UBO if it was created
+                if (perFrameUBO_ != 0)
+                {
+                    glDeleteBuffers(1, &perFrameUBO_);
+                    perFrameUBO_ = 0;
+                }
+                useUBOs_ = false;
+            }
+        }
     }
     #endif
 
@@ -260,28 +309,36 @@ void gl3Renderer::PrepareForDraw()
         lastShader_ = shader;
     }
 
+    // Always set per-batch feature flag uniforms (NOT in UBO - change per draw call)
+    // These control which code paths are active in the shader
+    shader->SetUniform("uUseLighting", lightingEnabled_ ? 1 : 0);
+    shader->SetUniform("uUseTexture", textureEnabled_ ? 1 : 0);
+    shader->SetUniform("uUseVertexColor", 1);  // Always use vertex color in immediate mode
+
     // ITERATION 14: Upload uniforms via UBOs (50-80% reduction in uniform overhead)
     if (useUBOs_)
     {
         UpdateUBOs();
         // Clip planes still use individual uniforms (not in UBO structure yet)
         SetClipPlaneUniforms(shader);
+        // Alpha test uniforms (per-batch, not in UBO)
+        if (IsUniformDirty(DIRTY_ALPHA_TEST))
+        {
+            shader->SetUniform("uAlphaTest", alphaTestEnabled_ ? 1 : 0);
+            shader->SetUniform("uAlphaRef", alphaRef_);
+            shader->SetUniform("uAlphaFunc", alphaFunc_);
+            ClearUniformDirty(DIRTY_ALPHA_TEST);
+        }
         // Texture sampler also needs individual uniform
         if (textureEnabled_)
         {
             glActiveTexture(GL_TEXTURE0);
             shader->SetUniform("uTexture", 0);
         }
-        return;  // Skip individual uniform uploads
+        return;  // Skip individual uniform uploads for data in UBOs
     }
 
-    // Fallback: Individual uniform uploads (legacy path)
-
-    // Always set feature flag uniforms for the uber shader
-    // These control which code paths are active in the shader
-    shader->SetUniform("uUseLighting", lightingEnabled_ ? 1 : 0);
-    shader->SetUniform("uUseTexture", textureEnabled_ ? 1 : 0);
-    shader->SetUniform("uUseVertexColor", 1);  // Always use vertex color in immediate mode
+    // Fallback: Individual uniform uploads (legacy path when UBOs disabled)
 
     // MVP and modelview matrices (frequently changing)
     if (IsUniformDirty(DIRTY_MVP))

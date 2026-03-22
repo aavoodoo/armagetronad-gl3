@@ -1,25 +1,35 @@
 #version 330 core
 
-// Feature flags
-uniform bool uUseLighting;
-uniform bool uUseTexture;
-uniform bool uUseVertexColor;
-uniform bool uColorMaterial;    // When true, vertex color replaces material (GL_COLOR_MATERIAL)
-uniform bool uAlphaTest;
-uniform float uAlphaRef;
-uniform int uAlphaFunc;
+// ITERATION 14: Uniform Buffer Objects for frame-level data
+layout(std140) uniform PerFrameData
+{
+    mat4 uMVP;              // offset 0 (not used in fragment shader)
+    mat4 uModelView;        // offset 64 (not used in fragment shader)
+    mat4 uTexMatrix;        // offset 128 (not used in fragment shader)
+    mat3 uNormalMatrix;     // offset 192 (not used in fragment shader)
+    float uTime;            // offset 240 - Animation time
+    vec2 uResolution;       // offset 244 - Screen resolution
+    int uRenderContext;     // offset 252 - Render context ID
+    // Render context values: 0=Unknown, 1=TitleScreen, 2=Menu, 3=Game3D,
+    // 4=Sky, 5=Floor, 6=RimWalls, 7=PlayerWalls, 8=Cycles, 9=Zones, 10=Effects, 11=HUD
+};
 
-// Animation uniforms (Shadertoy-style)
-uniform float uTime;
-uniform vec2 uResolution;
+// ITERATION 14: Lighting uniforms in UBO (std140 layout)
+layout(std140) uniform LightingData
+{
+    vec4 uLightPosition[2];     // offset 0 (32 bytes)
+    vec4 uLightDiffuse[2];      // offset 32 (32 bytes)
+    vec4 uLightSpecular[2];     // offset 64 (32 bytes)
+    vec4 uAmbient;              // offset 96 (16 bytes)
+    vec4 uMaterialDiffuse;      // offset 112 (16 bytes)
+    vec4 uMaterialSpecular;     // offset 128 (16 bytes)
+    float uMaterialShininess;   // offset 144 (4 bytes)
+    bool uLight0Enabled;        // offset 148 (4 bytes)
+    bool uLight1Enabled;        // offset 152 (4 bytes)
+    // Total: 156 bytes (padded to 160)
+};
 
-// Render context - identifies what's being rendered
-// 0=Unknown, 1=TitleScreen, 2=Menu, 3=Game3D (generic),
-// 4=Sky, 5=Floor, 6=RimWalls, 7=PlayerWalls, 8=Cycles, 9=Zones, 10=Effects, 11=HUD
-uniform int uRenderContext;
-
-// Clip plane uniforms (up to 8 planes for circular map widget)
-// Clip planes are in eye space (after modelview transform)
+// Clip plane uniforms (per-draw, not in UBO - change frequently)
 uniform vec4 uClipPlane0;
 uniform vec4 uClipPlane1;
 uniform vec4 uClipPlane2;
@@ -37,25 +47,14 @@ uniform bool uClipPlane5Enabled;
 uniform bool uClipPlane6Enabled;
 uniform bool uClipPlane7Enabled;
 
-// Lighting uniforms (only used when uUseLighting)
-struct Light
-{
-    vec4 position;
-    vec4 diffuse;
-    vec4 specular;
-    bool enabled;
-};
-
-struct Material
-{
-    vec4 diffuse;
-    vec4 specular;
-    float shininess;
-};
-
-uniform Light uLights[2];
-uniform Material uMaterial;
-uniform vec4 uAmbient;
+// Feature flags (per-batch, NOT in UBO - change per draw call)
+uniform bool uUseLighting;
+uniform bool uUseTexture;
+uniform bool uUseVertexColor;
+uniform bool uColorMaterial;    // When true, vertex color replaces material
+uniform bool uAlphaTest;
+uniform float uAlphaRef;
+uniform int uAlphaFunc;
 
 // Texture
 uniform sampler2D uTexture;
@@ -133,20 +132,19 @@ void main()
         vec4 diffuseSum = vec4(0.0);
         vec4 specularSum = vec4(0.0);
 
-        for (int i = 0; i < 2; i++)
+        // Light 0
+        if (uLight0Enabled)
         {
-            if (!uLights[i].enabled) continue;
-
             vec3 L;
-            if (uLights[i].position.w == 0.0)
+            if (uLightPosition[0].w == 0.0)
             {
                 // Directional light
-                L = normalize(uLights[i].position.xyz);
+                L = normalize(uLightPosition[0].xyz);
             }
             else
             {
                 // Point light
-                L = normalize(uLights[i].position.xyz - vEyePosition);
+                L = normalize(uLightPosition[0].xyz - vEyePosition);
             }
 
             vec3 H = normalize(L + V);
@@ -155,22 +153,50 @@ void main()
             float spec = 0.0;
             if (diff > 0.0)
             {
-                spec = pow(max(dot(N, H), 0.0), uMaterial.shininess);
+                spec = pow(max(dot(N, H), 0.0), uMaterialShininess);
             }
 
-            diffuseSum += uLights[i].diffuse * diff;
-            specularSum += uLights[i].specular * spec;
+            diffuseSum += uLightDiffuse[0] * diff;
+            specularSum += uLightSpecular[0] * spec;
+        }
+
+        // Light 1
+        if (uLight1Enabled)
+        {
+            vec3 L;
+            if (uLightPosition[1].w == 0.0)
+            {
+                // Directional light
+                L = normalize(uLightPosition[1].xyz);
+            }
+            else
+            {
+                // Point light
+                L = normalize(uLightPosition[1].xyz - vEyePosition);
+            }
+
+            vec3 H = normalize(L + V);
+
+            float diff = max(dot(N, L), 0.0);
+            float spec = 0.0;
+            if (diff > 0.0)
+            {
+                spec = pow(max(dot(N, H), 0.0), uMaterialShininess);
+            }
+
+            diffuseSum += uLightDiffuse[1] * diff;
+            specularSum += uLightSpecular[1] * spec;
         }
 
         // When uColorMaterial is enabled, vertex color REPLACES both ambient and diffuse material
         // This emulates legacy GL_COLOR_MATERIAL behavior (default GL_AMBIENT_AND_DIFFUSE tracking)
-        vec4 effectiveMaterial = uColorMaterial ? vColor : uMaterial.diffuse;
+        vec4 effectiveMaterial = uColorMaterial ? vColor : uMaterialDiffuse;
 
         // Lighting equation: material * (ambient + diffuse) + specular
         // effectiveMaterial multiplies both ambient and diffuse terms (GL_AMBIENT_AND_DIFFUSE behavior)
         vec4 texColor = uUseTexture ? texture(uTexture, vTexCoord) : vec4(1.0);
         color = texColor * effectiveMaterial * (ambient + diffuseSum) +
-                uMaterial.specular * specularSum;
+                uMaterialSpecular * specularSum;
         color.a = texColor.a * effectiveMaterial.a;
     }
 

@@ -51,27 +51,16 @@ static const int GL3_MAX_LIGHTS = 2;
 //! CRITICAL: std140 layout requires specific alignment - do not reorder!
 struct alignas(16) PerFrameUniforms
 {
-    // Matrices are naturally aligned to 16 bytes in std140
-    float uMVP[16];                          //! mat4: offset 0
-    float uModelView[16];                    //! mat4: offset 64
-    float uTexMatrix[16];                    //! mat4: offset 128
-    float uNormalMatrix[3][4];               //! mat3: offset 192 (stored as 3×vec4 in std140)
-
-    // vec2 arrays need vec2 alignment (8 bytes)
-    float uResolution[2];                    //! vec2: offset 240
-    float uArenaBoundsLow[2];                //! vec2: offset 248
-    float uArenaBoundsHigh[2];               //! vec2: offset 256
-
-    // Scalars packed together (4-byte alignment each)
-    float uTime;                             //! float: offset 264
-    int   uRenderContext;                    //! int: offset 268
-    int   uUseLighting;                      //! int: offset 272
-    int   uUseTexture;                       //! int: offset 276
-    int   uUseVertexColor;                   //! int: offset 280
-    int   uAlphaTest;                        //! int: offset 284
-    float uAlphaRef;                         //! float: offset 288
-    int   uAlphaFunc;                        //! int: offset 292
-    int   uColorMaterial;                    //! int: offset 296
+    // ITERATION 14: Must match shader PerFrameData uniform block exactly (std140 layout)
+    float uMVP[16];                          //! mat4: offset 0 (64 bytes)
+    float uModelView[16];                    //! mat4: offset 64 (64 bytes)
+    float uTexMatrix[16];                    //! mat4: offset 128 (64 bytes)
+    float uNormalMatrix[3][4];               //! mat3: offset 192 (48 bytes, stored as 3×vec4)
+    float uTime;                             //! float: offset 240
+    float uResolution[2];                    //! vec2: offset 244 (8 bytes)
+    int   uRenderContext;                    //! int: offset 252
+    // Total: 256 bytes aligned
+    // NOTE: Per-batch flags (uUseLighting, uUseTexture, etc.) are NOT in UBO
 };
 
 //! Lighting uniform data (std140 layout)

@@ -453,6 +453,12 @@ void rRenderStateCache::SetViewport(int x, int y, int width, int height)
 void rRenderStateCache::Apply(const rRenderStateKey& state)
 {
 #ifndef DEDICATED
+    // Set initialized flag BEFORE calling state functions so they can check it
+    if (!initialized_)
+    {
+        initialized_ = true;
+    }
+
     // Texture
     if (state.flags & rRenderStateKey::UseTexture)
     {
@@ -469,7 +475,5 @@ void rRenderStateCache::Apply(const rRenderStateKey& state)
     // Depth state from flags
     SetDepthTest((state.flags & rRenderStateKey::DepthTest) != 0);
     SetDepthWrite((state.flags & rRenderStateKey::DepthWrite) != 0);
-
-    initialized_ = true;
 #endif
 }
