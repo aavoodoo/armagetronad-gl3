@@ -1640,28 +1640,14 @@ void gl3Renderer::MarkMatrixDirty()
 
 void gl3Renderer::SetClipPlaneUniforms(rShader* shader)
 {
-    // Issue 12: Track if any planes are enabled for early exit optimization
-    bool anyEnabled = false;
-    for (int i = 0; i < GL3_MAX_CLIP_PLANES; i++)
-    {
-        if (clipPlanes_[i].enabled)
-        {
-            anyEnabled = true;
-            break;
-        }
-    }
-
     // Use pre-computed uniform names (eliminates snprintf overhead - 12 calls per frame)
+    // All planes must be set unconditionally so shaders always see consistent state.
     for (int i = 0; i < GL3_MAX_CLIP_PLANES; i++)
     {
         shader->SetUniform(CLIP_PLANE_NAMES[i * 2],
                           clipPlanes_[i].equation[0], clipPlanes_[i].equation[1],
                           clipPlanes_[i].equation[2], clipPlanes_[i].equation[3]);
         shader->SetUniform(CLIP_PLANE_NAMES[i * 2 + 1], clipPlanes_[i].enabled ? 1 : 0);
-
-        // Issue 12: If no planes are enabled and we've set them all to disabled, we're done
-        // (Can't early exit mid-loop since shaders need all uniforms set, but this comment
-        // documents the design decision)
     }
 }
 

@@ -357,14 +357,14 @@ static void RemoveDirectoryRecursive(const tString& path)
     cmd = "rmdir /s /q \"";
     cmd += path;
     cmd += "\"";
-    int result = system(static_cast<const char*>(cmd));
+    (void)system(static_cast<const char*>(cmd));
 #else
     // Unix: use system command
     tString cmd;
     cmd = "rm -rf \"";
     cmd += path;
     cmd += "\"";
-    int result = system(static_cast<const char*>(cmd));
+    (void)system(static_cast<const char*>(cmd));
 #endif
 }
 

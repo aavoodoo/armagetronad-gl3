@@ -37,12 +37,14 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "ePlayer.h"
 #include "rRender.h"
 #include "rVertex.h"
+#ifndef DEDICATED
 #include "rRenderQueue.h"
 #include "rZoneRenderer.h"
+#include "rGL3Render.h"
+#endif
 #include "nConfig.h"
 #include "tString.h"
 #include "rScreen.h"
-#include "rGL3Render.h"
 #include "eSoundMixer.h"
 #include "eLadderLog.h"
 

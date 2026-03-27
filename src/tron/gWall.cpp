@@ -40,8 +40,10 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "rScreen.h"
 #include "rRender.h"
 #include "rVertex.h"
+#ifndef DEDICATED
 #include "rRenderQueue.h"
 #include "rGL3Render.h"
+#endif
 #include "eCamera.h"
 #include "tConfiguration.h"
 #include "gExplosion.h"

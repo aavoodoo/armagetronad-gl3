@@ -28,8 +28,11 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "gExplosion.h"
 #include "rModel.h"
 #include "rRender.h"
+#ifndef DEDICATED
 #include "rGL3Render.h"
 #include "rEffectsRenderer.h"
+#include "rRenderQueue.h"
+#endif
 #include "tInitExit.h"
 #include "gWall.h"
 #include "gCycle.h"
@@ -496,10 +499,12 @@ void gExplosion::Render2D(tCoord scale) const {
                 directions.push_back(0.0f); // z=0 for 2D
             }
 
-            // Submit 2D explosion to HUD phase (for cockpit map rendering)
+            // Submit 2D explosion to Sky phase and execute immediately, so the
+            // map's matrix transform and scissor clip are applied (same pattern as gCycle::Render2D).
             rSubmitExplosion(pos.x, pos.y, 0.0f, a1, e,
                              explosion_r, explosion_g, explosion_b, fade,
-                             directions.data(), expvec.Len(), true);  // useHUDPhase=true
+                             directions.data(), expvec.Len(), true);  // useHUDPhase=true → Sky phase
+            rRenderQueue::Instance().ExecutePhase(rRenderPhase::Sky);
             return;
         }
     }

@@ -240,7 +240,6 @@ static void infinity_xy_plane(eCoord const & pos, const eCoord &dir,REAL h=0,
                               rBlendMode blend = rBlendMode::Alpha,
                               float texScaleU = 0, float texScaleV = 0){
     bool use_rim=false;
-    REAL zero=0;
 
     if (sr_highRim)
         use_rim=true;
@@ -257,66 +256,16 @@ static void infinity_xy_plane(eCoord const & pos, const eCoord &dir,REAL h=0,
     else
     {
 #ifndef DEDICATED
-        if (!sr_infinityPlane)
-            zero=.001;
-
-        // Convert triangle fan to batch rendering
-        // Triangle fan: center vertex + ring of vertices
-        // Fan vertices: v0 (center), v1, v2, v3, v4, v5
-        // Triangles: (v0,v1,v2), (v0,v2,v3), (v0,v3,v4), (v0,v4,v5)
-
-        // Get current texture and color
-        GLint textureId = 0;
-        glGetIntegerv(GL_TEXTURE_BINDING_2D, &textureId);
-
-        GLfloat color[4] = {1.0f, 1.0f, 1.0f, 1.0f};
-        RenderGetColor(color);
-        uint8_t r = static_cast<uint8_t>(color[0] * 255.0f);
-        uint8_t g = static_cast<uint8_t>(color[1] * 255.0f);
-        uint8_t b = static_cast<uint8_t>(color[2] * 255.0f);
-        uint8_t a = static_cast<uint8_t>(color[3] * 255.0f);
-
-        // Center vertex has world-space coords that can exceed int16 texcoord range.
-        // Normalize all texcoords by worldScale, compensate via texture matrix.
-        REAL gridSize = se_GridSize();
-        float cx = pos.x - dir.x;
-        float cy = pos.y - dir.y;
-
-        // worldScale covers center and ring vertices (ring is ±1.1 max)
-        float worldScale = std::max({std::abs(cx), std::abs(cy), 1.1f});
-
-        // Texture matrix (texScaleU/V override for cross-hatch effects)
-        float tsU = texScaleU != 0 ? texScaleU : 1.0f / static_cast<float>(gridSize);
-        float tsV = texScaleV != 0 ? texScaleV : 1.0f / static_cast<float>(gridSize);
-        float texMatrix[16] = {0};
-        texMatrix[0]  = worldScale * tsU;
-        texMatrix[5]  = worldScale * tsV;
-        texMatrix[10] = 1.0f;
-        texMatrix[15] = 1.0f;
-
-        float invWS = 1.0f / worldScale;
-
-        // Ring vertices for infinity effect (projective-like, small coords)
-        struct RingVert { float x, y, z; };
-        RingVert ring[5] = {
-            { 1.0f,  0.1f, zero*h},
-            { 0.1f,  1.1f, zero*h},
-            {-1.0f,  0.1f, zero*h},
-            { 0.1f, -1.1f, zero*h},
-            { 1.0f,  0.1f, zero*h}
-        };
-
-        rVertex20 verts[12];
-        for (int i = 0; i < 4; i++)
-        {
-            verts[i*3 + 0] = rVertex20(cx, cy, h, r, g, b, a, cx * invWS, cy * invWS);
-            verts[i*3 + 1] = rVertex20(ring[i].x, ring[i].y, ring[i].z, r, g, b, a, ring[i].x * invWS, ring[i].y * invWS);
-            verts[i*3 + 2] = rVertex20(ring[i+1].x, ring[i+1].y, ring[i+1].z, r, g, b, a, ring[i+1].x * invWS, ring[i+1].y * invWS);
-        }
-
-        rRenderStateKey state = rRenderStateKey::Textured(textureId, blend);
-        state.SetTexMatrix(texMatrix);
-        rRenderQueue::Instance().Submit(rRenderPhase::Sky, state, verts, 12);
+        // The old GL1 code used projective ring vertices (±1.0 world coords) that
+        // only worked as a fixed-function "infinity" trick.  In the modern renderer
+        // those coords are treated as real world-space positions (≈origin), making
+        // the floor invisible.  Simulate infinity with a large-radius rectangle
+        // centered on the camera position so it covers all visible directions.
+        REAL largeRadius = se_GridSize() * 50.0f;
+        eRectangle largeRect;
+        largeRect.Include( eCoord(pos.x - largeRadius, pos.y - largeRadius) );
+        largeRect.Include( eCoord(pos.x + largeRadius, pos.y + largeRadius) );
+        finite_xy_plane( pos, dir, h, largeRect, blend, texScaleU, texScaleV );
 #endif
     }
 }

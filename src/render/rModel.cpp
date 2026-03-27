@@ -378,9 +378,9 @@ void rModel::RenderVBO()
         sr_SetLightingEnabled(true);
         sr_SetTextureEnabled(texVert.Len() > 0);
 
-        RenderEnableState(GL_CULL_FACE);
+        // No face culling: .mod files predate culling and may have inconsistent winding.
+        // The original immediate-mode renderer never enabled GL_CULL_FACE for models.
         mesh_->Render();
-        RenderDisableState(GL_CULL_FACE);
 
         // Reset state
         sr_SetLightingEnabled(false);

@@ -28,8 +28,10 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "gSparks.h"
 #include "eTimer.h"
 #include "rRender.h"
+#ifndef DEDICATED
 #include "rGL3Render.h"
 #include "rEffectsRenderer.h"
+#endif
 #include "tRandom.h"
 
 #ifdef USEPARTICLES

@@ -156,11 +156,11 @@ void rSubmitExplosion(float posX, float posY, float posZ, float outerRadius, flo
         vertices.push_back(v2);
     }
 
-    // Explosions use standard alpha blending
-    rRenderStateKey state = useHUDPhase
-        ? rRenderStateKey::HUD(0, rBlendMode::Alpha)  // HUD phase for 2D rendering
-        : rRenderStateKey::Colored(rBlendMode::Alpha);
-    rRenderPhase phase = useHUDPhase ? rRenderPhase::HUD : rRenderPhase::Effects;
+    // 2D map rendering uses Sky phase (like cycles) so the map's matrix transform
+    // is applied correctly and ExecutePhase is called immediately by the caller.
+    // 3D game rendering uses Effects phase (depth test, additive blend).
+    rRenderStateKey state = rRenderStateKey::Colored(rBlendMode::Alpha);
+    rRenderPhase phase = useHUDPhase ? rRenderPhase::Sky : rRenderPhase::Effects;
     rRenderQueue::Instance().SubmitLines(phase, state, vertices.data(),
                                          vertices.size());
 

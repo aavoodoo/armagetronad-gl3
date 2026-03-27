@@ -4455,23 +4455,14 @@ void gCycleWallsRenderCache::RenderAllNew( eCamera const * camera, gCycle * cycl
     REAL stableThreshold = rWallGeometryCollector::CalculateStableThreshold(
         currentDistance, SEGLEN, gBEG_LEN);
 
-    // Check if we need to rebuild static buffer
-    // (either first frame, or stable threshold moved significantly)
-    bool needStaticRebuild = geometryCollector_->StaticBufferNeedsRebuild();
-
     // Check for wall expiration invalidating static cache
     if ( CannotCache( cachedWallsMinDistance_, cycle ) )
     {
         geometryCollector_->InvalidateStaticBuffer();
-        needStaticRebuild = true;
     }
 
     // Begin frame collection
     geometryCollector_->BeginFrame();
-
-    // Collect geometry from all walls
-    // Using combined wall list (both cached and non-cached for new renderer)
-    gNetPlayerWall* allWalls = wallList_;
 
     // Also include walls that were previously cached
     // (In new renderer we manage all walls uniformly)

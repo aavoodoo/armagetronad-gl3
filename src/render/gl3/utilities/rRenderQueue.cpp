@@ -374,6 +374,11 @@ void rRenderQueue::ExecutePhase(rRenderPhase phase)
     // Restore blend func to standard alpha blending (zones may use additive)
     cache.SetBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
+    // Restore face culling to off — rRenderStateCache and rRenderState are separate
+    // caches; RenderEnableState(CullFace) updates rRenderState but not rRenderStateCache,
+    // so we must explicitly re-sync here to prevent stale cullFaceEnabled_ state.
+    cache.SetCullFace(false);
+
     // Invalidate render state cache after rendering (like walls do)
     rRenderState::Get().Invalidate();
 
