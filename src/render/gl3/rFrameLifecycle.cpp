@@ -40,6 +40,8 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "rBloomRenderer.h"
 #include "rFont.h"
 #include "rSysdep.h"
+#include "rBufferManager.h"  // For deferred deletion
+#include "rRender.h"           // For renderer access
 
 //=============================================================================
 // Frame lifecycle implementation
@@ -64,14 +66,16 @@ void rBeginFrame()
 
 void rEndFrame()
 {
-    // Execute all queued geometry through the render queue
-    rRenderQueue::Instance().Execute();
+    // Note: Transparent and Effects phases are executed in eDisplay.cpp while 3D camera is active
 
     // Apply bloom post-processing effect (blur + composite)
     rBloomRenderer::Instance().ApplyBloom();
 
     // Debug: render font atlas if enabled
     sr_RenderFontAtlas();
+
+    // Process deferred resource deletions (frame-in-flight safety)
+    rResourceDeferredDelete::Instance().ProcessFrame();
 
     // Finalize performance statistics
     rRenderStats::Instance().EndFrame();

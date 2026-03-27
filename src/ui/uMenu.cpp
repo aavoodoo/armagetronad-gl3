@@ -63,6 +63,8 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "rRender.h"
 #include "rSDL.h"
 #include "rSpriteBatch.h"
+#include "rRenderQueue.h"
+#include "rVertex.h"
 #endif
 
 #include <vector>
@@ -132,15 +134,36 @@ REAL uMenu::YPos(int num){
 #ifndef DEDICATED
 static inline void arrow(REAL x,REAL y,REAL dy,REAL size){
     if (sr_glOut){
-        BeginLineLoop();
-        Vertex(x,y+2*dy*size);
-        Vertex(x+size,y);
-        Vertex(x+.3*size,y);
-        Vertex(x+.3*size,y-2*dy*size);
-        Vertex(x-.3*size,y-2*dy*size);
-        Vertex(x-.3*size,y);
-        Vertex(x-size,y);
-        RenderEnd();
+        // Get current color from renderer (array format)
+        float color[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+        renderer->GetColor(color);
+        uint8_t cr = static_cast<uint8_t>(color[0] * 255.0f);
+        uint8_t cg = static_cast<uint8_t>(color[1] * 255.0f);
+        uint8_t cb = static_cast<uint8_t>(color[2] * 255.0f);
+        uint8_t ca = static_cast<uint8_t>(color[3] * 255.0f);
+
+        // Arrow vertices in order
+        float pts[7][2] = {
+            {static_cast<float>(x), static_cast<float>(y+2*dy*size)},
+            {static_cast<float>(x+size), static_cast<float>(y)},
+            {static_cast<float>(x+.3f*size), static_cast<float>(y)},
+            {static_cast<float>(x+.3f*size), static_cast<float>(y-2*dy*size)},
+            {static_cast<float>(x-.3f*size), static_cast<float>(y-2*dy*size)},
+            {static_cast<float>(x-.3f*size), static_cast<float>(y)},
+            {static_cast<float>(x-size), static_cast<float>(y)}
+        };
+
+        // Convert line loop to individual line segments
+        std::vector<rVertex20> vertices;
+        vertices.reserve(14);  // 7 lines * 2 vertices
+        for (int i = 0; i < 7; ++i) {
+            int j = (i + 1) % 7;
+            vertices.push_back(rVertex20(pts[i][0], pts[i][1], 0.0f, cr, cg, cb, ca, 0.0f, 0.0f));
+            vertices.push_back(rVertex20(pts[j][0], pts[j][1], 0.0f, cr, cg, cb, ca, 0.0f, 0.0f));
+        }
+
+        rRenderStateKey state = rRenderStateKey::Colored(rBlendMode::Alpha);
+        rRenderQueue::Instance().SubmitLines(rRenderPhase::HUD, state, vertices.data(), vertices.size());
     }
 }
 #endif
@@ -611,14 +634,22 @@ void uMenu::GenericBackground(REAL top){
                 }
                 lastTime = time;
 
-                RenderEnd();
-                Color(0, 0, 0, alpha);
-                BeginQuads();
-                Vertex(-1, -1);
-                Vertex(1, -1);
-                Vertex(1, top);
-                Vertex(-1, top);
-                RenderEnd();
+                // Batch render fade overlay quad
+                uint8_t alphaB = static_cast<uint8_t>(alpha * 255.0f);
+                std::vector<rVertex20> fadeVerts;
+                fadeVerts.reserve(6);
+                // Triangle 1: bottom-left, bottom-right, top-right
+                fadeVerts.push_back(rVertex20(-1.0f, -1.0f, 0.0f, 0, 0, 0, alphaB, 0.0f, 0.0f));
+                fadeVerts.push_back(rVertex20(1.0f, -1.0f, 0.0f, 0, 0, 0, alphaB, 0.0f, 0.0f));
+                fadeVerts.push_back(rVertex20(1.0f, top, 0.0f, 0, 0, 0, alphaB, 0.0f, 0.0f));
+                // Triangle 2: bottom-left, top-right, top-left
+                fadeVerts.push_back(rVertex20(-1.0f, -1.0f, 0.0f, 0, 0, 0, alphaB, 0.0f, 0.0f));
+                fadeVerts.push_back(rVertex20(1.0f, top, 0.0f, 0, 0, 0, alphaB, 0.0f, 0.0f));
+                fadeVerts.push_back(rVertex20(-1.0f, top, 0.0f, 0, 0, 0, alphaB, 0.0f, 0.0f));
+
+                rRenderStateKey fadeState = rRenderStateKey::Colored(rBlendMode::Alpha);
+                rRenderQueue::Instance().Submit(rRenderPhase::HUD, fadeState, fadeVerts.data(), fadeVerts.size());
+                rRenderQueue::Instance().ExecutePhase(rRenderPhase::HUD);
             }
         }
         catch ( ... )
@@ -1055,16 +1086,6 @@ bool uMenuItemString::Event(SDL_Event &e){
     }
     // SDL3: SDL_TEXTINPUT → SDL_EVENT_TEXT_INPUT
     else if (e.type==SDL_EVENT_TEXT_INPUT) {
-        // Debug: log received text input
-        if (e.text.text) {
-            fprintf(stderr, "TEXT_INPUT: \"%s\" (len=%zu, bytes:", e.text.text, strlen(e.text.text));
-            for (size_t i = 0; i < strlen(e.text.text) && i < 8; ++i) {
-                fprintf(stderr, " %02x", (unsigned char)e.text.text[i]);
-            }
-            fprintf(stderr, ")\n");
-        } else {
-            fprintf(stderr, "TEXT_INPUT: NULL pointer!\n");
-        }
         ret = Insert(tString(e.text.text)); // just insert input text as utf8 string
     }
     // SDL3: SDL_TEXTEDITING → SDL_EVENT_TEXT_EDITING
@@ -1835,6 +1856,12 @@ void uAnimationPlayer::Render( tRectangle & drawArea )
     REAL xh = drawArea.GetHigh().x;
     REAL yh = drawArea.GetHigh().y;
 
+    // Set up identity matrices for HUD rendering
+    ModelMatrix();
+    IdentityMatrix();
+    ProjMatrix();
+    IdentityMatrix();
+
     RenderEnableState(rCapability::AlphaTest);
     RenderDisableState(rCapability::Blend);
     for( std::vector< rITexture * >::iterator iter = textures_.begin();
@@ -1847,24 +1874,33 @@ void uAnimationPlayer::Render( tRectangle & drawArea )
         if ( end )
         {
             RenderAlphaFunc(rCompareFunc::Greater,1-completion);
-
         }
         else
         {
             RenderAlphaFunc(rCompareFunc::Greater,0);
         }
 
-        Color(1,1,1);
-        BeginQuads();
-        TexCoord(0,1);
-        Vertex(xl,yl);
-        TexCoord(0,0);
-        Vertex(xl,yh);
-        TexCoord(1,0);
-        Vertex(xh,yh);
-        TexCoord(1,1);
-        Vertex(xh,yl);
-        RenderEnd();
+        // Get texture ID for batch rendering
+        GLint textureId = 0;
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &textureId);
+
+        // Create textured quad for animation frame
+        std::vector<rVertex20> animVerts;
+        animVerts.reserve(6);
+        // Triangle 1: bottom-left, top-left, top-right
+        animVerts.push_back(rVertex20(xl, yl, 0.0f, 255, 255, 255, 255, 0.0f, 1.0f));
+        animVerts.push_back(rVertex20(xl, yh, 0.0f, 255, 255, 255, 255, 0.0f, 0.0f));
+        animVerts.push_back(rVertex20(xh, yh, 0.0f, 255, 255, 255, 255, 1.0f, 0.0f));
+        // Triangle 2: bottom-left, top-right, bottom-right
+        animVerts.push_back(rVertex20(xl, yl, 0.0f, 255, 255, 255, 255, 0.0f, 1.0f));
+        animVerts.push_back(rVertex20(xh, yh, 0.0f, 255, 255, 255, 255, 1.0f, 0.0f));
+        animVerts.push_back(rVertex20(xh, yl, 0.0f, 255, 255, 255, 255, 1.0f, 1.0f));
+
+        // Use Opaque blend mode since we're using alpha test
+        rRenderStateKey animState = rRenderStateKey::HUD(textureId, rBlendMode::Opaque);
+        animState.flags |= rRenderStateKey::AlphaTest;
+        rRenderQueue::Instance().Submit(rRenderPhase::HUD, animState, animVerts.data(), animVerts.size());
+        rRenderQueue::Instance().ExecutePhase(rRenderPhase::HUD);
     }
     RenderAlphaFunc(rCompareFunc::Greater,0);
 }
@@ -1894,10 +1930,6 @@ bool uMenu::Message(const tOutput& message, const tOutput& interpretation, REAL 
 
     rTextField::SetDefaultColor( tColor(1,1,1,1) );
     rTextField::SetBlendColor( tColor(1,1,1,1) );
-
-    // Clear both front and back buffers for clean screen initialization
-    rRenderFrame([](){});
-    rRenderFrame([](){});
 
     double timeout = tSysTimeFloat() + to;
     double ignoreInput = tSysTimeFloat() + .5;
@@ -1964,21 +1996,26 @@ bool uMenu::Message(const tOutput& message, const tOutput& interpretation, REAL 
                     static rFileTexture background( rTextureGroups::TEX_FONT, "textures/message_background.png" );
                     background.Select();
 
-                    Color(1,1,1);
+                    // Batch render background quad
+                    GLint textureId = 0;
+                    glGetIntegerv(GL_TEXTURE_BINDING_2D, &textureId);
 
-                    BeginQuads();
-                    TexCoord(0,0);
-                    Vertex(-1,1);
-                    TexCoord(1,0);
-                    Vertex(1,1);
-                    TexCoord(1,1);
-                    Vertex(1,-1);
-                    TexCoord(0,1);
-                    Vertex(-1,-1);
-                    RenderEnd();
+                    std::vector<rVertex20> bgVerts;
+                    bgVerts.reserve(6);
+                    // Triangle 1: top-left, top-right, bottom-right
+                    bgVerts.push_back(rVertex20(-1.0f, 1.0f, 0.0f, 255, 255, 255, 255, 0.0f, 0.0f));
+                    bgVerts.push_back(rVertex20(1.0f, 1.0f, 0.0f, 255, 255, 255, 255, 1.0f, 0.0f));
+                    bgVerts.push_back(rVertex20(1.0f, -1.0f, 0.0f, 255, 255, 255, 255, 1.0f, 1.0f));
+                    // Triangle 2: top-left, bottom-right, bottom-left
+                    bgVerts.push_back(rVertex20(-1.0f, 1.0f, 0.0f, 255, 255, 255, 255, 0.0f, 0.0f));
+                    bgVerts.push_back(rVertex20(1.0f, -1.0f, 0.0f, 255, 255, 255, 255, 1.0f, 1.0f));
+                    bgVerts.push_back(rVertex20(-1.0f, -1.0f, 0.0f, 255, 255, 255, 255, 0.0f, 1.0f));
 
-                    //16*3/640.0, 32*3/480.0
-                    REAL w=0.1*(REAL(sr_screenHeight)/sr_screenWidth),h=0.2;
+                    rRenderStateKey bgState = rRenderStateKey::Textured(textureId, rBlendMode::Alpha);
+                    rRenderQueue::Instance().Submit(rRenderPhase::HUD, bgState, bgVerts.data(), bgVerts.size());
+
+                //16*3/640.0, 32*3/480.0
+                REAL w=0.1*(REAL(sr_screenHeight)/sr_screenWidth),h=0.2;
 
                     //REAL middle=-.6;
 
@@ -2032,6 +2069,9 @@ bool uMenu::Message(const tOutput& message, const tOutput& interpretation, REAL 
                         tRectangle ani = tRectangle( tCoord(-wr, c-hr), tCoord(wr, c+hr) );
                         player.Render( ani );
                     }
+
+                    // Execute HUD phase to render all batched geometry
+                    rRenderQueue::Instance().ExecutePhase(rRenderPhase::HUD);
                 });
             }
             else

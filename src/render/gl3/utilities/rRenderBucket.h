@@ -30,6 +30,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 #include "rVertex.h"
 #include <cstdint>
+#include <cstring>
 #include <functional>
 #include <vector>
 
@@ -65,6 +66,7 @@ struct rRenderStateKey
     rBlendMode blendMode;   //!< Blend mode
     uint8_t flags;          //!< Feature flags (see below)
     uint8_t padding;        //!< Padding for alignment
+    float texMatrix[16];    //!< Texture matrix (column-major, used when UseTexMatrix is set)
 
     //! Feature flag bits
     enum Flags : uint8_t
@@ -75,6 +77,7 @@ struct rRenderStateKey
         AlphaTest = 1 << 3,       //!< Enable alpha test/discard
         DepthWrite = 1 << 4,      //!< Write to depth buffer
         DepthTest = 1 << 5,       //!< Test against depth buffer
+        UseTexMatrix = 1 << 6,    //!< Apply texture matrix transformation
     };
 
     //! Default constructor - opaque, no texture, vertex color enabled
@@ -83,6 +86,7 @@ struct rRenderStateKey
         , blendMode(rBlendMode::Opaque)
         , flags(UseVertexColor | DepthWrite | DepthTest)
         , padding(0)
+        , texMatrix{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}  // Identity matrix
     {
     }
 
@@ -134,11 +138,63 @@ struct rRenderStateKey
         return key;
     }
 
+    //! Create key for 2D HUD elements with custom texture matrix
+    static rRenderStateKey HUDWithTexMatrix(uint64_t texId, rBlendMode blend, const float* matrix)
+    {
+        rRenderStateKey key;
+        key.textureId = texId;
+        key.blendMode = blend;
+        key.flags = UseVertexColor | UseTexture | UseTexMatrix;
+        for (int i = 0; i < 16; ++i)
+        {
+            key.texMatrix[i] = matrix[i];
+        }
+        return key;
+    }
+
+    //! Set texture matrix (4x4 column-major) and enable UseTexMatrix flag
+    void SetTexMatrix(const float* matrix)
+    {
+        for (int i = 0; i < 16; ++i)
+        {
+            texMatrix[i] = matrix[i];
+        }
+        flags |= UseTexMatrix;
+    }
+
+    //! Clear texture matrix and disable UseTexMatrix flag
+    void ClearTexMatrix()
+    {
+        // Reset to identity
+        texMatrix[0] = texMatrix[5] = texMatrix[10] = texMatrix[15] = 1.0f;
+        texMatrix[1] = texMatrix[2] = texMatrix[3] = texMatrix[4] = 0.0f;
+        texMatrix[6] = texMatrix[7] = texMatrix[8] = texMatrix[9] = 0.0f;
+        texMatrix[11] = texMatrix[12] = texMatrix[13] = texMatrix[14] = 0.0f;
+        flags &= ~UseTexMatrix;
+    }
+
     //! Equality comparison
     bool operator==(const rRenderStateKey& other) const
     {
-        return textureId == other.textureId && blendMode == other.blendMode &&
-               flags == other.flags;
+        if (textureId != other.textureId || blendMode != other.blendMode ||
+            flags != other.flags)
+        {
+            return false;
+        }
+
+        // Compare texture matrix if UseTexMatrix is set
+        if (flags & UseTexMatrix)
+        {
+            for (int i = 0; i < 16; ++i)
+            {
+                if (texMatrix[i] != other.texMatrix[i])
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
     }
 
     bool operator!=(const rRenderStateKey& other) const { return !(*this == other); }
@@ -154,6 +210,20 @@ struct rRenderStateKey
         hash *= 1099511628211ULL;
         hash ^= flags;
         hash *= 1099511628211ULL;
+
+        // Hash texture matrix if UseTexMatrix is set
+        if (flags & UseTexMatrix)
+        {
+            for (int i = 0; i < 16; ++i)
+            {
+                // Hash float bits as uint32_t
+                uint32_t bits;
+                memcpy(&bits, &texMatrix[i], sizeof(uint32_t));
+                hash ^= bits;
+                hash *= 1099511628211ULL;
+            }
+        }
+
         return hash;
     }
 
@@ -171,7 +241,22 @@ struct rRenderStateKey
             return textureId < other.textureId;
         }
         // Then by flags
-        return flags < other.flags;
+        if (flags != other.flags)
+        {
+            return flags < other.flags;
+        }
+        // Finally by texture matrix if UseTexMatrix is set
+        if (flags & UseTexMatrix)
+        {
+            for (int i = 0; i < 16; ++i)
+            {
+                if (texMatrix[i] != other.texMatrix[i])
+                {
+                    return texMatrix[i] < other.texMatrix[i];
+                }
+            }
+        }
+        return false;
     }
 };
 

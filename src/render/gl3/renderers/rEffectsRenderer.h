@@ -62,10 +62,12 @@ enum class rEffectBlendMode
 //! @param r, g, b, a Explosion color and alpha
 //! @param directions Array of direction vectors (x, y, z triplets, normalized)
 //! @param numDirections Number of direction vectors
+//! @param useHUDPhase If true, submit to HUD phase (for 2D/cockpit rendering)
 void rSubmitExplosion(float posX, float posY, float posZ,
                       float outerRadius, float innerRadius,
                       float r, float g, float b, float a,
-                      const float* directions, size_t numDirections);
+                      const float* directions, size_t numDirections,
+                      bool useHUDPhase = false);
 
 //! Submit a simple explosion effect using default radial directions.
 //! @param posX, posY, posZ Explosion center position

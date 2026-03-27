@@ -37,6 +37,7 @@ stb_truetype based font implementation
 #include "rShader.h"
 #include "rMSDF.h"
 #include "rMatrixStack.h"
+#include "rRenderState.h"
 #include "tDirectories.h"
 #include "tBackgroundProcess.h"
 
@@ -179,6 +180,9 @@ bool rFontSTB::Load(const char* path, int size)
         LoadGlyph(c);
     }
     initializing_ = false;  // Switch to async mode for on-demand glyphs
+
+    // Flush texture uploads to GPU before marking font as valid
+    glFlush();
 
     valid_ = true;
     return true;
@@ -755,6 +759,12 @@ void rFontSTB::ProcessPendingGlyphs()
             glyphCache_[pg.codepoint] = cached;
         }
     }
+
+    // Ensure all glyph uploads are committed before rendering continues
+    if (!pending.empty())
+    {
+        glFlush();
+    }
 }
 
 unsigned int rFontSTB::GetTextureId() const
@@ -828,6 +838,9 @@ void rFontSTB::CreateAtlas(int width, int height)
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_G, GL_ONE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_B, GL_ONE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_A, GL_RED);
+
+    // Flush to ensure texture is committed to GPU before use
+    glFlush();
 }
 
 void rFontSTB::UpdateAtlasRegion(int x, int y, int width, int height, const unsigned char* data)
@@ -845,6 +858,9 @@ void rFontSTB::UpdateAtlasRegion(int x, int y, int width, int height, const unsi
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
     glTexSubImage2D(GL_TEXTURE_2D, 0, x, y, width, height,
                     GL_RED, GL_UNSIGNED_BYTE, data);
+
+    // Flush to ensure glyph data is committed to GPU
+    glFlush();
 }
 
 float rFontSTB::GetTextWidth(const char* text)
@@ -955,6 +971,13 @@ void rFontSTB::Render(const char* text)
     // Get active texture ID based on mode
     unsigned int activeTexId = GetActiveTextureId();
 
+    // Validate texture - if texture ID is 0, the atlas wasn't created properly
+    if (activeTexId == 0)
+    {
+        // Texture not ready yet, skip rendering this frame
+        return;
+    }
+
     // Get current color from the renderer
     float currentColor[4];
     RenderGetColor(currentColor);
@@ -978,6 +1001,14 @@ void rFontSTB::Render(const char* text)
     else if (mode_ == FontMode::MTSDF)
     {
         msdfShader = rShaderManager::Instance().Get(rShaderManager::SHADER_MTSDF);
+    }
+
+    // For MSDF/SDF modes, if shader isn't valid, skip rendering entirely
+    // (can't fall back to immediate mode because texture format is different)
+    if (mode_ != FontMode::LEGACY && (!msdfShader || !msdfShader->IsValid()))
+    {
+        // Shader not ready yet, skip rendering this frame
+        return;
     }
 
     // For MSDF modes, we must render directly to avoid the uber shader override
@@ -1114,6 +1145,10 @@ void rFontSTB::Render(const char* text)
             glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, stride, (void*)(2 * sizeof(float)));
             glEnableVertexAttribArray(2);
 
+            // Ensure texture is bound right before drawing (defensive against state pollution)
+            glActiveTexture(GL_TEXTURE0);
+            glBindTexture(GL_TEXTURE_2D, activeTexId);
+
             // Draw using indexed rendering
             glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(indices.size()),
                            GL_UNSIGNED_INT, nullptr);
@@ -1131,6 +1166,12 @@ void rFontSTB::Render(const char* text)
         {
             uberShader->Use();
         }
+
+        // Invalidate render state and shader caches - font rendering uses direct GL calls
+        // and its own shader, bypassing the normal state tracking. This forces proper
+        // state setup on the next draw call.
+        rRenderState::Get().Invalidate();
+        sr_InvalidateShaderState();
     }
     else
     {

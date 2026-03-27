@@ -48,6 +48,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "tRecorder.h"
 #include "rTextureRenderTarget.h"
 #include "tBackgroundProcess.h"
+#include "rRenderQueue.h"
 #include <memory>
 #include <vector>
 
@@ -1450,6 +1451,12 @@ void rSysDep::SwapGL(){
 #ifdef HAVE_LIBRUBY
     rPerFrameTaskRuby::DoPerFrameTasks();
 #endif
+
+    // Execute HUD phase for geometry submitted by per-frame tasks (console,
+    // cockpit, text fields). The main render callback already executed its own
+    // HUD phase, but ExecutePhase clears buckets after rendering, so this
+    // only renders what per-frame tasks submitted. No-op if nothing was queued.
+    rRenderQueue::Instance().ExecutePhase(rRenderPhase::HUD);
 
     // unlock the mutex while waiting for the swap operation to finish
     // SDL_mutexV(  sr_netLock );

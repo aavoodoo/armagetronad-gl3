@@ -33,6 +33,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "rVertex.h"
 #include "tConfiguration.h"
 
+#include <algorithm>
 #include <cmath>
 #include <vector>
 
@@ -40,7 +41,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 // Configuration
 //=============================================================================
 
-bool sr_useBatchedEffects = false;
+bool sr_useBatchedEffects = true;  // Enabled by default for Vulkan-ready batch rendering
 static tSettingItem<bool> conf_useBatchedEffects("USE_BATCHED_EFFECTS", sr_useBatchedEffects);
 
 //=============================================================================
@@ -98,10 +99,10 @@ rRenderStateKey GetEffectStateKey(rEffectBlendMode mode)
 void AddLine(std::vector<rVertex20>& vertices, float x1, float y1, float z1, float x2, float y2,
              float z2, float r, float g, float b, float a)
 {
-    uint8_t rb = static_cast<uint8_t>(r * 255.0f);
-    uint8_t gb = static_cast<uint8_t>(g * 255.0f);
-    uint8_t bb = static_cast<uint8_t>(b * 255.0f);
-    uint8_t ab = static_cast<uint8_t>(a * 255.0f);
+    uint8_t rb = static_cast<uint8_t>(std::max(0.0f, std::min(1.0f, r)) * 255.0f);
+    uint8_t gb = static_cast<uint8_t>(std::max(0.0f, std::min(1.0f, g)) * 255.0f);
+    uint8_t bb = static_cast<uint8_t>(std::max(0.0f, std::min(1.0f, b)) * 255.0f);
+    uint8_t ab = static_cast<uint8_t>(std::max(0.0f, std::min(1.0f, a)) * 255.0f);
 
     rVertex20 v1, v2;
     v1.SetPosition(x1, y1, z1);
@@ -121,7 +122,7 @@ void AddLine(std::vector<rVertex20>& vertices, float x1, float y1, float z1, flo
 
 void rSubmitExplosion(float posX, float posY, float posZ, float outerRadius, float innerRadius,
                       float r, float g, float b, float a, const float* directions,
-                      size_t numDirections)
+                      size_t numDirections, bool useHUDPhase)
 {
     if (!sr_useBatchedEffects || numDirections == 0)
         return;
@@ -130,10 +131,10 @@ void rSubmitExplosion(float posX, float posY, float posZ, float outerRadius, flo
     std::vector<rVertex20> vertices;
     vertices.reserve(numDirections * 2);
 
-    uint8_t rb = static_cast<uint8_t>(r * 255.0f);
-    uint8_t gb = static_cast<uint8_t>(g * 255.0f);
-    uint8_t bb = static_cast<uint8_t>(b * 255.0f);
-    uint8_t ab = static_cast<uint8_t>(a * 255.0f);
+    uint8_t rb = static_cast<uint8_t>(std::max(0.0f, std::min(1.0f, r)) * 255.0f);
+    uint8_t gb = static_cast<uint8_t>(std::max(0.0f, std::min(1.0f, g)) * 255.0f);
+    uint8_t bb = static_cast<uint8_t>(std::max(0.0f, std::min(1.0f, b)) * 255.0f);
+    uint8_t ab = static_cast<uint8_t>(std::max(0.0f, std::min(1.0f, a)) * 255.0f);
 
     for (size_t i = 0; i < numDirections; ++i)
     {
@@ -156,8 +157,11 @@ void rSubmitExplosion(float posX, float posY, float posZ, float outerRadius, flo
     }
 
     // Explosions use standard alpha blending
-    rRenderStateKey state = rRenderStateKey::Colored(rBlendMode::Alpha);
-    rRenderQueue::Instance().SubmitLines(rRenderPhase::Effects, state, vertices.data(),
+    rRenderStateKey state = useHUDPhase
+        ? rRenderStateKey::HUD(0, rBlendMode::Alpha)  // HUD phase for 2D rendering
+        : rRenderStateKey::Colored(rBlendMode::Alpha);
+    rRenderPhase phase = useHUDPhase ? rRenderPhase::HUD : rRenderPhase::Effects;
+    rRenderQueue::Instance().SubmitLines(phase, state, vertices.data(),
                                          vertices.size());
 
     sg_effectsStats.explosionsSubmitted++;
@@ -174,7 +178,7 @@ void rSubmitExplosionSimple(float posX, float posY, float posZ, float outerRadiu
     std::vector<float> directions;
     directions.reserve(numRays * 3);
 
-    float angleStep = 2.0f * 3.14159265358979f / numRays;
+    float angleStep = 2.0f * static_cast<float>(M_PI) / numRays;
 
     for (int i = 0; i < numRays; ++i)
     {

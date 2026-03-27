@@ -27,6 +27,8 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 #include "rFont.h"
 #include "rRender.h"
+#include "rVertex.h"
+#include "rRenderQueue.h"
 #include "rScreen.h"
 #include "rViewport.h"
 #include "rConsole.h"
@@ -228,29 +230,45 @@ void rViewportConfiguration::DemonstrateViewport(tString *titles){
 
     for(int i=s_viewportConfigurations[next_conf_num]->num_viewports-1;i>=0;i--){
         rViewport sub(rViewport::s_viewportDemonstation,*(s_viewportConfigurations[next_conf_num]->Port(i)));
+
+        // Convert sub-viewport local NDC to fullscreen NDC
+        tCoord pos = sub.GetPosition();    // (left, bottom) in 0..1 screen fractions
+        tCoord dim = sub.GetDimensions();  // (width, height) in 0..1 screen fractions
+
+        // Map local NDC point to fullscreen NDC: ndc = (frac * 2) - 1
+        // where frac = pos + (local + 1) * 0.5 * dim
+        auto toNDC = [&](float lx, float ly, float &nx, float &ny) {
+            nx = (pos.x + (lx + 1.0f) * 0.5f * dim.x) * 2.0f - 1.0f;
+            ny = (pos.y + (ly + 1.0f) * 0.5f * dim.y) * 2.0f - 1.0f;
+        };
+
+        // Background quad (local -0.9..0.9)
+        float x0, y0, x1, y1;
+        toNDC(-0.9f, -0.9f, x0, y0);
+        toNDC( 0.9f,  0.9f, x1, y1);
+        rVertex20 q0(x0, y0, 0, 25, 25, 102, 255, 0, 0);
+        rVertex20 q1(x1, y0, 0, 25, 25, 102, 255, 0, 0);
+        rVertex20 q2(x1, y1, 0, 25, 25, 102, 255, 0, 0);
+        rVertex20 q3(x0, y1, 0, 25, 25, 102, 255, 0, 0);
+        rRenderStateKey qState = rRenderStateKey::HUD(0, rBlendMode::Opaque);
+        rRenderQueue::Instance().SubmitQuad(rRenderPhase::HUD, qState, q0, q1, q2, q3);
+
+        // Border line loop (local -1..1 = full sub-viewport edge)
+        float bx0, by0, bx1, by1;
+        toNDC(-1.0f, -1.0f, bx0, by0);
+        toNDC( 1.0f,  1.0f, bx1, by1);
+        rVertex20 border[5] = {
+            rVertex20(bx0, by0, 0, 153, 153, 153, 255, 0, 0),
+            rVertex20(bx0, by1, 0, 153, 153, 153, 255, 0, 0),
+            rVertex20(bx1, by1, 0, 153, 153, 153, 255, 0, 0),
+            rVertex20(bx1, by0, 0, 153, 153, 153, 255, 0, 0),
+            rVertex20(bx0, by0, 0, 153, 153, 153, 255, 0, 0)
+        };
+        rRenderStateKey lState = rRenderStateKey::HUD(0, rBlendMode::Opaque);
+        rRenderQueue::Instance().SubmitLineStrip(rRenderPhase::HUD, lState, border, 5);
+
+        // Text still uses immediate mode (font rendering) with sub-viewport
         sub.Select();
-
-        RenderEnd();
-
-        RenderDisableState(GL_TEXTURE_2D);
-        RenderDisableState(GL_DEPTH_TEST);
-
-        Color(.1,.1,.4);
-        BeginQuads();
-        Vertex(-.9, -.9, 0);
-        Vertex(.9, -.9, 0);
-        Vertex(.9, .9, 0);
-        Vertex(-.9, .9, 0);
-        RenderEnd();
-
-        Color(.6,.6,.6);
-        BeginLineLoop();
-        Vertex(-1,-1, 0);
-        Vertex(-1,1, 0);
-        Vertex(1,1, 0);
-        Vertex(1,-1, 0);
-        RenderEnd();
-
         Color(1,1,1);
         DisplayText(0,0,.5,titles[i], sr_fontMenu);
     }

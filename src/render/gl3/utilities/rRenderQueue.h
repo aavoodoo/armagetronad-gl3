@@ -36,6 +36,15 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 //! @file rRenderQueue.h
 //! Phase-based render queue for the modern GL3 renderer.
 //!
+//! Utility: RemapVerticesToFullscreen() converts vertex positions from the
+//! current sub-viewport's NDC to fullscreen NDC for HUD phase rendering.
+
+//! Remap vertex positions from the current glViewport's NDC to fullscreen NDC.
+//! Used when submitting to the HUD phase (which resets viewport to fullscreen).
+void rRemapVerticesToFullscreen(rVertex20* verts, size_t count);
+
+//! Phase-based render queue for the modern GL3 renderer.
+//!
 //! The render queue organizes geometry into phases (sky, opaque, transparent, etc.)
 //! and buckets (by render state). This enables efficient batching and proper
 //! rendering order.

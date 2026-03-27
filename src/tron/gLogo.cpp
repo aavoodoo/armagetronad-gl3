@@ -36,6 +36,13 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "uMenu.h"
 #include "tSysTime.h"
 
+#ifndef DEDICATED
+#include "rVertex.h"
+#include "rRenderQueue.h"
+#include "rRenderBucket.h"
+#include <vector>
+#endif
+
 // static rFileTexture sg_LogoTexture(rTextureGroups::TEX_FONT, "textures/KGN_logo.png",0,0,1);
 static rISurfaceTexture* sg_LogoMPTitle = NULL;
 
@@ -128,22 +135,35 @@ void gLogo::Display()
         if(!sg_LogoMPTitle->Loaded())
             return;
 
-        Color(1,1,1, sg_DisplayStatus);
+        // Get texture ID for batch rendering
+        GLint textureId = 0;
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &textureId);
 
-        BeginQuads();
-        TexCoord(0,0);
-        Vertex(-1, 1);
+        // Create vertices for fullscreen quad with alpha
+        uint8_t alpha = static_cast<uint8_t>(sg_DisplayStatus * 255.0f);
+        std::vector<rVertex20> vertices;
+        vertices.reserve(6);
 
-        TexCoord(0,1);
-        Vertex(-1, -1);
+        // Triangle 1 (top-left, bottom-left, bottom-right)
+        vertices.push_back(rVertex20(-1.0f, 1.0f, 0.0f, 255, 255, 255, alpha, 0.0f, 0.0f));
+        vertices.push_back(rVertex20(-1.0f, -1.0f, 0.0f, 255, 255, 255, alpha, 0.0f, 1.0f));
+        vertices.push_back(rVertex20(1.0f, -1.0f, 0.0f, 255, 255, 255, alpha, 1.0f, 1.0f));
 
-        TexCoord(1,1);
-        Vertex(1, -1);
+        // Triangle 2 (top-left, bottom-right, top-right)
+        vertices.push_back(rVertex20(-1.0f, 1.0f, 0.0f, 255, 255, 255, alpha, 0.0f, 0.0f));
+        vertices.push_back(rVertex20(1.0f, -1.0f, 0.0f, 255, 255, 255, alpha, 1.0f, 1.0f));
+        vertices.push_back(rVertex20(1.0f, 1.0f, 0.0f, 255, 255, 255, alpha, 1.0f, 0.0f));
 
-        TexCoord(1,0);
-        Vertex(1, 1);
+        // Set up identity matrices for HUD rendering (clip space coordinates)
+        ModelMatrix();
+        IdentityMatrix();
+        ProjMatrix();
+        IdentityMatrix();
 
-        RenderEnd();
+        // Submit to render queue
+        rRenderStateKey state = rRenderStateKey::HUD(textureId, rBlendMode::Alpha);
+        rRenderQueue::Instance().Submit(rRenderPhase::HUD, state, vertices.data(), vertices.size());
+        rRenderQueue::Instance().ExecutePhase(rRenderPhase::HUD);
     }
     else
     {
@@ -175,22 +195,35 @@ void gLogo::Display()
         if (!sg_LogoMPTitle->Loaded())
             return;
 
-        Color(1,1,1, sg_DisplayStatus);
+        // Get texture ID for batch rendering
+        GLint textureId = 0;
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &textureId);
 
-        BeginQuads();
-        TexCoord(0,0);
-        Vertex(-1, 1);
+        // Create vertices for fullscreen quad with alpha
+        uint8_t alpha = static_cast<uint8_t>(sg_DisplayStatus * 255.0f);
+        std::vector<rVertex20> vertices;
+        vertices.reserve(6);
 
-        TexCoord(0,1);
-        Vertex(-1, -1);
+        // Triangle 1 (top-left, bottom-left, bottom-right)
+        vertices.push_back(rVertex20(-1.0f, 1.0f, 0.0f, 255, 255, 255, alpha, 0.0f, 0.0f));
+        vertices.push_back(rVertex20(-1.0f, -1.0f, 0.0f, 255, 255, 255, alpha, 0.0f, 1.0f));
+        vertices.push_back(rVertex20(1.0f, -1.0f, 0.0f, 255, 255, 255, alpha, 1.0f, 1.0f));
 
-        TexCoord(1,1);
-        Vertex(1, -1);
+        // Triangle 2 (top-left, bottom-right, top-right)
+        vertices.push_back(rVertex20(-1.0f, 1.0f, 0.0f, 255, 255, 255, alpha, 0.0f, 0.0f));
+        vertices.push_back(rVertex20(1.0f, -1.0f, 0.0f, 255, 255, 255, alpha, 1.0f, 1.0f));
+        vertices.push_back(rVertex20(1.0f, 1.0f, 0.0f, 255, 255, 255, alpha, 1.0f, 0.0f));
 
-        TexCoord(1,0);
-        Vertex(1, 1);
+        // Set up identity matrices for HUD rendering (clip space coordinates)
+        ModelMatrix();
+        IdentityMatrix();
+        ProjMatrix();
+        IdentityMatrix();
 
-        RenderEnd();
+        // Submit to render queue
+        rRenderStateKey state = rRenderStateKey::HUD(textureId, rBlendMode::Alpha);
+        rRenderQueue::Instance().Submit(rRenderPhase::HUD, state, vertices.data(), vertices.size());
+        rRenderQueue::Instance().ExecutePhase(rRenderPhase::HUD);
 #endif
 
 #ifdef KRAWALL
@@ -244,22 +277,35 @@ void gLogo::Display()
         eCoord ur = center - extension;
         eCoord ll = center + extension;
 
-        Color(1,1,1, sg_DisplayStatus);
+        // Get texture ID for batch rendering
+        GLint textureId = 0;
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &textureId);
 
-        BeginQuads();
-        TexCoord(0,0);
-        Vertex(ur.x, ur.y);
+        // Create vertices for positioned quad with alpha
+        uint8_t alpha = static_cast<uint8_t>(sg_DisplayStatus * 255.0f);
+        std::vector<rVertex20> vertices;
+        vertices.reserve(6);
 
-        TexCoord(0,1);
-        Vertex(ur.x, ll.y);
+        // Triangle 1 (top-left, bottom-left, bottom-right)
+        vertices.push_back(rVertex20(ur.x, ur.y, 0.0f, 255, 255, 255, alpha, 0.0f, 0.0f));
+        vertices.push_back(rVertex20(ur.x, ll.y, 0.0f, 255, 255, 255, alpha, 0.0f, 1.0f));
+        vertices.push_back(rVertex20(ll.x, ll.y, 0.0f, 255, 255, 255, alpha, 1.0f, 1.0f));
 
-        TexCoord(1,1);
-        Vertex(ll.x, ll.y);
+        // Triangle 2 (top-left, bottom-right, top-right)
+        vertices.push_back(rVertex20(ur.x, ur.y, 0.0f, 255, 255, 255, alpha, 0.0f, 0.0f));
+        vertices.push_back(rVertex20(ll.x, ll.y, 0.0f, 255, 255, 255, alpha, 1.0f, 1.0f));
+        vertices.push_back(rVertex20(ll.x, ur.y, 0.0f, 255, 255, 255, alpha, 1.0f, 0.0f));
 
-        TexCoord(1,0);
-        Vertex(ll.x, ur.y);
+        // Set up identity matrices for HUD rendering (clip space coordinates)
+        ModelMatrix();
+        IdentityMatrix();
+        ProjMatrix();
+        IdentityMatrix();
 
-        RenderEnd();
+        // Submit to render queue
+        rRenderStateKey state = rRenderStateKey::HUD(textureId, rBlendMode::Alpha);
+        rRenderQueue::Instance().Submit(rRenderPhase::HUD, state, vertices.data(), vertices.size());
+        rRenderQueue::Instance().ExecutePhase(rRenderPhase::HUD);
 #endif
 
     }

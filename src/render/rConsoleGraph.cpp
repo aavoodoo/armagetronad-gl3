@@ -31,6 +31,8 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 #include "rFont.h"
 #include "rRender.h"
+#include "rVertex.h"
+#include "rRenderQueue.h"
 #include "tSysTime.h"
 #include "rConsole.h"
 #include "rSysdep.h"
@@ -211,16 +213,17 @@ void rConsole::Render(){
             if( sr_alphaBlend && sr_chatLayer > 0 && predictBottom < out.GetTop() )
             {
                 RenderEnd();
-                // Draw semi-transparent background for message area
-                RenderDisableState(GL_TEXTURE_2D);
-                Color(0, 0, 0, sr_chatLayer);
+                // Semi-transparent background for message area
                 REAL bottom = predictBottom - .4*out.GetCHeight();
-                BeginQuads();
-                Vertex(-1, bottom, 0);
-                Vertex(1, bottom, 0);
-                Vertex(1, 1, 0);
-                Vertex(-1, 1, 0);
-                RenderEnd();
+                uint8_t chatA = static_cast<uint8_t>(sr_chatLayer * 255.0f);
+                rVertex20 v0(-1, bottom, 0, 0, 0, 0, chatA, 0, 0);
+                rVertex20 v1( 1, bottom, 0, 0, 0, 0, chatA, 0, 0);
+                rVertex20 v2( 1,      1, 0, 0, 0, 0, chatA, 0, 0);
+                rVertex20 v3(-1,      1, 0, 0, 0, 0, chatA, 0, 0);
+                rRenderStateKey state = rRenderStateKey::HUD(0, rBlendMode::Alpha);
+                rRenderQueue::Instance().SubmitQuad(rRenderPhase::HUD, state, v0, v1, v2, v3);
+                // Flush immediately so background renders BEFORE the text that follows
+                rRenderQueue::Instance().ExecutePhase(rRenderPhase::HUD);
             }
 
             int i;

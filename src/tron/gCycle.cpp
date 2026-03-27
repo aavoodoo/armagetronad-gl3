@@ -69,6 +69,8 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #ifndef DEDICATED
 #define DONTDOIT
 #include "rRender.h"
+#include "rVertex.h"
+#include "rRenderQueue.h"
 #include "rRenderConfig.h"
 #include "rGL3Render.h"
 #include "rStaticMesh.h"
@@ -315,7 +317,11 @@ void gTextureCycle::OnSelect(bool enforce){
 #ifndef DEDICATED
     rISurfaceTexture::OnSelect(enforce);
 
-    if(rTextureGroups::TextureMode[rTextureGroups::TEX_OBJ]<0){
+    // BUGFIX: Always set material for cycle colors, not just when texture mode < 0
+    // The old condition was: if(rTextureGroups::TextureMode[rTextureGroups::TEX_OBJ]<0)
+    // But with GL3 renderer, texture mode is GL_NEAREST_MIPMAP_NEAREST (positive value),
+    // so materials were never being set, causing white cycles.
+    {
         REAL R=color_.r_,G=color_.g_,B=color_.b_;
         if(wheel){
             R*=.7;
@@ -4066,7 +4072,7 @@ private:
     REAL delay;
     Colour color;
 protected:
-    bool drawTriangle(eCoord loc, int winding, REAL lag, int inc);
+    bool drawTriangle(eCoord loc, int winding, REAL lag, int inc, std::vector<rVertex20>& verts, uint8_t r, uint8_t g, uint8_t b, uint8_t a);
 public:
     LagOMeterRenderer(gCycle* cycle) :
             directions(cycle->Grid()),
@@ -4078,37 +4084,44 @@ public:
     void render(REAL lag);
 };
 
-//! returns whether the sprial intersects its counterpart
-bool LagOMeterRenderer::drawTriangle(eCoord loc, int winding, REAL lag, int inc) {
+bool LagOMeterRenderer::drawTriangle(eCoord loc, int winding, REAL lag, int inc,
+                                      std::vector<rVertex20>& verts, uint8_t r, uint8_t g, uint8_t b, uint8_t a) {
     eCoord outer = loc + directions.get(winding) * lag;
     if (outer.y * inc > 0.01f) {
         eCoord oldOuter = loc + directions.get(winding - inc) * lag;
         eCoord d = outer - oldOuter;
         outer = oldOuter + d * (-oldOuter.y / d.y);
-        Vertex(outer.x, outer.y);
+        verts.push_back(rVertex20(outer.x, outer.y, 0, r, g, b, a, 0, 0));
         return true;
     } else {
-        Vertex(outer.x, outer.y);
+        verts.push_back(rVertex20(outer.x, outer.y, 0, r, g, b, a, 0, 0));
         if (lag > delay) {
-            if (drawTriangle(loc + directions.get(winding + inc) * delay, winding + inc, lag - delay, inc)) return true;
+            if (drawTriangle(loc + directions.get(winding + inc) * delay, winding + inc, lag - delay, inc, verts, r, g, b, a)) return true;
         } else {
             outer = loc + directions.get(winding + inc) * lag;
-            Vertex(outer.x, outer.y);
+            verts.push_back(rVertex20(outer.x, outer.y, 0, r, g, b, a, 0, 0));
         }
-        Vertex(loc.x, loc.y);
+        verts.push_back(rVertex20(loc.x, loc.y, 0, r, g, b, a, 0, 0));
         return false;
     }
 }
 
 void LagOMeterRenderer::render(REAL lag) {
-    color.toGl();
-    BeginLineStrip();
-    drawTriangle(eCoord(0,0), directions.ahead(), lag, 1);
-    RenderEnd();
+    uint8_t cr = static_cast<uint8_t>(color.cp[0] * 255.0f);
+    uint8_t cg = static_cast<uint8_t>(color.cp[1] * 255.0f);
+    uint8_t cb = static_cast<uint8_t>(color.cp[2] * 255.0f);
+    uint8_t ca = 255;
 
-    BeginLineStrip();
-    drawTriangle(eCoord(0,0), directions.ahead(), lag, -1);
-    RenderEnd();
+    std::vector<rVertex20> strip1, strip2;
+    drawTriangle(eCoord(0,0), directions.ahead(), lag, 1, strip1, cr, cg, cb, ca);
+    drawTriangle(eCoord(0,0), directions.ahead(), lag, -1, strip2, cr, cg, cb, ca);
+
+    rRenderStateKey state = rRenderStateKey::Colored(rBlendMode::Opaque);
+    if (!strip1.empty())
+        rRenderQueue::Instance().SubmitLineStrip(rRenderPhase::OpaqueDynamic, state, strip1.data(), strip1.size());
+    if (!strip2.empty())
+        rRenderQueue::Instance().SubmitLineStrip(rRenderPhase::OpaqueDynamic, state, strip2.data(), strip2.size());
+    rRenderQueue::Instance().ExecutePhase(rRenderPhase::OpaqueDynamic);
 }
 
 
@@ -4128,17 +4141,18 @@ public:
         eCoord inner = midle * .5f;
         eCoord outer = midle + directions.get(directions.ahead() + 2 * i) * .05f;
 
-        BeginLineStrip();
-        //Colour::black.toGl();
-        color.toGl();
-        Vertex(inner.x, inner.y);
+        uint8_t cr = static_cast<uint8_t>(color.cp[0] * 255.0f);
+        uint8_t cg = static_cast<uint8_t>(color.cp[1] * 255.0f);
+        uint8_t cb = static_cast<uint8_t>(color.cp[2] * 255.0f);
 
-
-        Vertex(midle.x, midle.y);
-
-        Colour::black.toGl();
-        Vertex(outer.x, outer.y);
-        RenderEnd();
+        rVertex20 strip[3] = {
+            rVertex20(inner.x, inner.y, 0, cr, cg, cb, 255, 0, 0),
+            rVertex20(midle.x, midle.y, 0, cr, cg, cb, 255, 0, 0),
+            rVertex20(outer.x, outer.y, 0, 0, 0, 0, 255, 0, 0)  // black
+        };
+        rRenderStateKey state = rRenderStateKey::Colored(rBlendMode::Opaque);
+        rRenderQueue::Instance().SubmitLineStrip(rRenderPhase::OpaqueDynamic, state, strip, 3);
+        rRenderQueue::Instance().ExecutePhase(rRenderPhase::OpaqueDynamic);
     }
     void render() {
         //return; // disable, for now
@@ -4363,31 +4377,41 @@ void gCycleWallsRenderCache::RenderAll( eCamera const * camera, gCycle * cycle, 
         return;
     }
 
-    // first, render all lines
-    sr_DepthOffset(true);
-    if ( rTextureGroups::TextureMode[rTextureGroups::TEX_WALL] != 0 )
-        RenderDisableState(rCapability::Texture2D);
-    
+    // Create a temporary geometry collector for this render pass
+    // This eliminates the need for immediate mode rendering
+    auto collector = std::make_unique<rWallGeometryCollector>();
+
+    collector->BeginFrame();
+
+    // Collect geometry from all walls (both lines and quads)
     gNetPlayerWall * run = list;
     while( run )
     {
         gNetPlayerWall * next = run->Next();
-        run->RenderList( true, gNetPlayerWall::gWallRenderMode_Lines );
+        run->RenderList( true, static_cast<gNetPlayerWall::gWallRenderMode>(
+            gNetPlayerWall::gWallRenderMode_Lines | gNetPlayerWall::gWallRenderMode_Quads),
+            collector.get() );
         run = next;
     }
 
+    // Upload collected geometry to GPU
+    collector->EndFrame();
+
+    // Render lines pass
+    sr_DepthOffset(true);
+    if ( rTextureGroups::TextureMode[rTextureGroups::TEX_WALL] != 0 )
+        RenderDisableState(rCapability::Texture2D);
+
+    collector->Render(true, false);  // Render only lines
+
     RenderEnd();
     sr_DepthOffset(false);
+
+    // Render quads pass
     if ( rTextureGroups::TextureMode[rTextureGroups::TEX_WALL] != 0 )
         RenderEnableState(rCapability::Texture2D);
-    
-    run = list;
-    while( run )
-    {
-        gNetPlayerWall * next = run->Next();
-        run->RenderList( true, gNetPlayerWall::gWallRenderMode_Quads );
-        run = next;
-    }
+
+    collector->Render(false, true);  // Render only quads
 
     RenderEnd();
 }
@@ -4513,7 +4537,8 @@ void gCycleWallsRenderCache::RenderAllNew( eCamera const * camera, gCycle * cycl
 }
 
 void gCycle::Render(const eCamera *cam){
-    // Set render context for cycles
+    // Set render context for cycles (save/restore to avoid leaking state)
+    rRenderContext prevCtx = sr_GetRenderContext();
     sr_SetRenderContext(rRenderContext::Game3D_Cycles);
 
     /*
@@ -4707,19 +4732,26 @@ void gCycle::Render(const eCamera *cam){
                 ScaleMatrix(.5,.5,.5);
 
 
-                BeginTriangles();
-
-                Color( colorPyramid.r_,colorPyramid.g_,colorPyramid.b_, alpha );
-                Vertex(0,0,3);
-                Vertex(0,1,4.5);
-                Vertex(0,-1,4.5);
-
-                Color( colorPyramid.r_ * .7f,colorPyramid.g_ * .7f,colorPyramid.b_ * .7f, alpha );
-                Vertex(0,0,3);
-                Vertex(1,0,4.5);
-                Vertex(-1,0,4.5);
-
-                RenderEnd();
+                {
+                    uint8_t pr = static_cast<uint8_t>(colorPyramid.r_ * 255.0f);
+                    uint8_t pg = static_cast<uint8_t>(colorPyramid.g_ * 255.0f);
+                    uint8_t pb = static_cast<uint8_t>(colorPyramid.b_ * 255.0f);
+                    uint8_t pa = static_cast<uint8_t>(alpha * 255.0f);
+                    uint8_t dr = static_cast<uint8_t>(colorPyramid.r_ * .7f * 255.0f);
+                    uint8_t dg = static_cast<uint8_t>(colorPyramid.g_ * .7f * 255.0f);
+                    uint8_t db = static_cast<uint8_t>(colorPyramid.b_ * .7f * 255.0f);
+                    rVertex20 tri[6] = {
+                        rVertex20(0, 0, 3, pr, pg, pb, pa, 0, 0),
+                        rVertex20(0, 1, 4.5f, pr, pg, pb, pa, 0, 0),
+                        rVertex20(0, -1, 4.5f, pr, pg, pb, pa, 0, 0),
+                        rVertex20(0, 0, 3, dr, dg, db, pa, 0, 0),
+                        rVertex20(1, 0, 4.5f, dr, dg, db, pa, 0, 0),
+                        rVertex20(-1, 0, 4.5f, dr, dg, db, pa, 0, 0)
+                    };
+                    rRenderStateKey state = rRenderStateKey::Colored(rBlendMode::Alpha);
+                    rRenderQueue::Instance().Submit(rRenderPhase::OpaqueDynamic, state, tri, 6);
+                    rRenderQueue::Instance().ExecutePhase(rRenderPhase::OpaqueDynamic);
+                }
 
                 PopMatrix();
             }
@@ -4739,22 +4771,17 @@ void gCycle::Render(const eCamera *cam){
         RenderEnableState(rCapability::CullFace);
 
         if(!blinking && sr_floorDetail>rFLOOR_GRID && rTextureGroups::TextureMode[rTextureGroups::TEX_FLOOR]>0 && sr_alphaBlend){
-            Color(0,0,0);
             cycle_shad.Select();
-            BeginQuads();
-            TexCoord(0,1);
-            Vertex(-.6,.4,h);
+            GLint texId = 0;
+            glGetIntegerv(GL_TEXTURE_BINDING_2D, &texId);
 
-            TexCoord(1,1);
-            Vertex(-.6,-.4,h);
-
-            TexCoord(1,0);
-            Vertex(2.1,-.4,h);
-
-            TexCoord(0,0);
-            Vertex(2.1,.4,h);
-
-            RenderEnd();
+            rVertex20 sv0(-.6f,  .4f, h, 0, 0, 0, 255, 0.0f, 1.0f);
+            rVertex20 sv1(-.6f, -.4f, h, 0, 0, 0, 255, 1.0f, 1.0f);
+            rVertex20 sv2(2.1f, -.4f, h, 0, 0, 0, 255, 1.0f, 0.0f);
+            rVertex20 sv3(2.1f,  .4f, h, 0, 0, 0, 255, 0.0f, 0.0f);
+            rRenderStateKey state = rRenderStateKey::Textured(texId, rBlendMode::Alpha);
+            rRenderQueue::Instance().SubmitQuad(rRenderPhase::OpaqueDynamic, state, sv0, sv1, sv2, sv3);
+            rRenderQueue::Instance().ExecutePhase(rRenderPhase::OpaqueDynamic);
         }
 
         RenderDisableState(rCapability::CullFace);
@@ -4793,26 +4820,29 @@ void gCycle::Render(const eCamera *cam){
                     TranslateMatrix(l,0,0);
 
 
-                BeginLineLoop();
-
-
-                Vertex(-l,-l);
-                Vertex(0,0);
-                Vertex(-l,l);
-                REAL delay = GetTurnDelay();
-                if(l> 2*delay){
-                    Vertex(-2*l+delay,delay);
-                    Vertex(-2*l+2*delay,0);
-                    Vertex(-2*l+delay,-delay);
+                {
+                    std::vector<rVertex20> loopVerts;
+                    loopVerts.push_back(rVertex20(-l, -l, 0, 255, 255, 255, 255, 0, 0));
+                    loopVerts.push_back(rVertex20(0, 0, 0, 255, 255, 255, 255, 0, 0));
+                    loopVerts.push_back(rVertex20(-l, l, 0, 255, 255, 255, 255, 0, 0));
+                    REAL delay = GetTurnDelay();
+                    if(l> 2*delay){
+                        loopVerts.push_back(rVertex20(-2*l+delay, delay, 0, 255, 255, 255, 255, 0, 0));
+                        loopVerts.push_back(rVertex20(-2*l+2*delay, 0, 0, 255, 255, 255, 255, 0, 0));
+                        loopVerts.push_back(rVertex20(-2*l+delay, -delay, 0, 255, 255, 255, 255, 0, 0));
+                    }
+                    else if (l>delay){
+                        loopVerts.push_back(rVertex20(-2*l+delay, delay, 0, 255, 255, 255, 255, 0, 0));
+                        loopVerts.push_back(rVertex20(-l, 2*delay-l, 0, 255, 255, 255, 255, 0, 0));
+                        loopVerts.push_back(rVertex20(-l, -(2*delay-l), 0, 255, 255, 255, 255, 0, 0));
+                        loopVerts.push_back(rVertex20(-2*l+delay, -delay, 0, 255, 255, 255, 255, 0, 0));
+                    }
+                    // Close the loop
+                    loopVerts.push_back(loopVerts[0]);
+                    rRenderStateKey state = rRenderStateKey::Colored(rBlendMode::Opaque);
+                    rRenderQueue::Instance().SubmitLineStrip(rRenderPhase::OpaqueDynamic, state, loopVerts.data(), loopVerts.size());
+                    rRenderQueue::Instance().ExecutePhase(rRenderPhase::OpaqueDynamic);
                 }
-                else if (l>delay){
-                    Vertex(-2*l+delay,delay);
-                    Vertex(-l,2*delay-l);
-                    Vertex(-l,-(2*delay-l));
-                    Vertex(-2*l+delay,-delay);
-                }
-
-                RenderEnd();
                 PopMatrix();
             }
         } else
@@ -4851,6 +4881,7 @@ void gCycle::Render(const eCamera *cam){
         PopMatrix();
 
     }
+    sr_SetRenderContext(prevCtx);
 }
 
 void gCycle::Render2D(tCoord scale) const {
@@ -4859,22 +4890,34 @@ void gCycle::Render2D(tCoord scale) const {
         alpha -= 2 * (se_GameTime() - DeathTime());
         if(alpha <= 0) return;
     }
-    Color(color_.r_, color_.g_, color_.b_, alpha);
     eCoord pos = PredictPosition(), dir = Direction();
-    // tCoord p = pos;
+
+    uint8_t cr = static_cast<uint8_t>(color_.r_ * 255.0f);
+    uint8_t cg = static_cast<uint8_t>(color_.g_ * 255.0f);
+    uint8_t cb = static_cast<uint8_t>(color_.b_ * 255.0f);
+    uint8_t ca = static_cast<uint8_t>(alpha * 255.0f);
+
+    // Use the map's matrix stack: push cycle transform, submit raw vertices,
+    // execute immediately while scissor is active for proper clipping
     PushMatrix();
     GLfloat m[16] = {
-                        scale.x * dir.x, scale.y * dir.y, 0, 0,
-                        -scale.x * dir.y, scale.y * dir.x, 0, 0,
-                        0, 0, 1, 0,
-                        pos.x, pos.y, 0, 1
-                    };
+        scale.x * dir.x, scale.y * dir.y, 0, 0,
+        -scale.x * dir.y, scale.y * dir.x, 0, 0,
+        0, 0, 1, 0,
+        pos.x, pos.y, 0, 1
+    };
     MultMatrix(m);
-    BeginTriangles();
-    Vertex(.5, 0);
-    Vertex(-.5, .5);
-    Vertex(-.5, -.5);
-    RenderEnd();
+
+    rVertex20 tri[3] = {
+        rVertex20(.5f, 0, 0, cr, cg, cb, ca, 0, 0),
+        rVertex20(-.5f, .5f, 0, cr, cg, cb, ca, 0, 0),
+        rVertex20(-.5f, -.5f, 0, cr, cg, cb, ca, 0, 0)
+    };
+    rRenderStateKey state = rRenderStateKey::Colored(rBlendMode::Alpha);
+    rRenderQueue::Instance().Submit(rRenderPhase::Sky, state, tri, 3);
+    rRenderQueue::Instance().ExecutePhase(rRenderPhase::Sky);
+    ModelMatrix();
+
     PopMatrix();
 }
 

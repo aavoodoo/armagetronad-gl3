@@ -127,6 +127,46 @@ private:
     std::set<unsigned int> trackedVBOs_;
 };
 
+//! Deferred resource deletion for frame-in-flight safety
+//! Resources are deleted N frames after queuing to ensure GPU is finished
+//! This is critical for future Vulkan migration and prevents GPU crashes
+class rResourceDeferredDelete
+{
+public:
+    //! Get singleton instance
+    static rResourceDeferredDelete& Instance();
+
+    //! Queue VBO for deletion after N frames
+    //! @param vbo VBO handle to delete
+    //! @param framesDelay Number of frames to wait (default 2)
+    void DeleteVBO(unsigned int vbo, int framesDelay = 2);
+
+    //! Queue VAO for deletion after N frames
+    //! @param vao VAO handle to delete
+    //! @param framesDelay Number of frames to wait (default 2)
+    void DeleteVAO(unsigned int vao, int framesDelay = 2);
+
+    //! Process frame-based deletions (call once per frame)
+    void ProcessFrame();
+
+    //! Immediate cleanup (for shutdown)
+    void Clear();
+
+private:
+    rResourceDeferredDelete() = default;
+
+    enum ResourceType { VBO, VAO };
+
+    struct PendingDelete {
+        unsigned int handle;
+        int framesRemaining;
+        ResourceType type;
+    };
+
+    std::vector<PendingDelete> pending_;
+    uint64_t frameCounter_ = 0;
+};
+
 //! Immediate mode batch - collects vertices and flushes to VBO
 //! Replaces glBegin/glEnd patterns
 class rImmediateBatch

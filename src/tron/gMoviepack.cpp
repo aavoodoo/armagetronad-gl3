@@ -32,10 +32,14 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "tConfiguration.h"
 #include "tConsole.h"
 #include "tLocale.h"
+#include "rVertex.h"
+#include "gl3/utilities/rRenderBucket.h"
+#include "gl3/utilities/rRenderQueue.h"
 
 #include <fstream>
 #include <cstring>
 #include <sys/stat.h>
+#include <vector>
 
 #ifdef WIN32
 #include <direct.h>
@@ -716,29 +720,57 @@ void gMoviepackMenuItem::RenderBackground()
 
     if (preview)
     {
-        // Render preview image in corner
+        // Render preview image in corner - batch rendering
         preview->Select();
-        RenderEnd();
 
-        Color(1.0f, 1.0f, 1.0f, 1.0f);
-        BeginQuads();
-        TexCoord(0, 0); Vertex(0.7f, -0.7f);
-        TexCoord(1, 0); Vertex(0.95f, -0.7f);
-        TexCoord(1, 1); Vertex(0.95f, -0.95f);
-        TexCoord(0, 1); Vertex(0.7f, -0.95f);
-        RenderEnd();
+        // Get texture ID
+        GLint textureId = 0;
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &textureId);
+
+        // Create vertices for textured quad (white, full alpha)
+        std::vector<rVertex20> vertices;
+        vertices.reserve(6);
+
+        // Quad corners: (0.7, -0.7) to (0.95, -0.95)
+        // Triangle 1: top-left, bottom-left, bottom-right
+        vertices.push_back(rVertex20(0.7f, -0.7f, 0.0f, 255, 255, 255, 255, 0.0f, 0.0f));
+        vertices.push_back(rVertex20(0.7f, -0.95f, 0.0f, 255, 255, 255, 255, 0.0f, 1.0f));
+        vertices.push_back(rVertex20(0.95f, -0.95f, 0.0f, 255, 255, 255, 255, 1.0f, 1.0f));
+
+        // Triangle 2: top-left, bottom-right, top-right
+        vertices.push_back(rVertex20(0.7f, -0.7f, 0.0f, 255, 255, 255, 255, 0.0f, 0.0f));
+        vertices.push_back(rVertex20(0.95f, -0.95f, 0.0f, 255, 255, 255, 255, 1.0f, 1.0f));
+        vertices.push_back(rVertex20(0.95f, -0.7f, 0.0f, 255, 255, 255, 255, 1.0f, 0.0f));
+
+        // Submit to render queue (HUD phase for 2D UI overlay)
+        rRenderStateKey state = rRenderStateKey::Textured(textureId, rBlendMode::Alpha);
+        rRenderQueue::Instance().Submit(rRenderPhase::HUD, state, vertices.data(), vertices.size());
     }
     else if (selectionIndex_ > 0)
     {
-        // Draw placeholder for packs without preview
-        RenderEnd();
-        Color(0.3f, 0.3f, 0.3f, 0.5f);
-        BeginQuads();
-        Vertex(0.7f, -0.7f);
-        Vertex(0.95f, -0.7f);
-        Vertex(0.95f, -0.95f);
-        Vertex(0.7f, -0.95f);
-        RenderEnd();
+        // Draw placeholder for packs without preview - batch rendering
+        // Create vertices for untextured quad (grey, 50% alpha)
+        std::vector<rVertex20> vertices;
+        vertices.reserve(6);
+
+        // Grey color: 0.3 * 255 = 76, Alpha: 0.5 * 255 = 127
+        uint8_t grey = 76;
+        uint8_t alpha = 127;
+
+        // Quad corners: (0.7, -0.7) to (0.95, -0.95)
+        // Triangle 1: top-left, bottom-left, bottom-right
+        vertices.push_back(rVertex20(0.7f, -0.7f, 0.0f, grey, grey, grey, alpha, 0.0f, 0.0f));
+        vertices.push_back(rVertex20(0.7f, -0.95f, 0.0f, grey, grey, grey, alpha, 0.0f, 1.0f));
+        vertices.push_back(rVertex20(0.95f, -0.95f, 0.0f, grey, grey, grey, alpha, 1.0f, 1.0f));
+
+        // Triangle 2: top-left, bottom-right, top-right
+        vertices.push_back(rVertex20(0.7f, -0.7f, 0.0f, grey, grey, grey, alpha, 0.0f, 0.0f));
+        vertices.push_back(rVertex20(0.95f, -0.95f, 0.0f, grey, grey, grey, alpha, 1.0f, 1.0f));
+        vertices.push_back(rVertex20(0.95f, -0.7f, 0.0f, grey, grey, grey, alpha, 1.0f, 0.0f));
+
+        // Submit to render queue (HUD phase, no texture)
+        rRenderStateKey state = rRenderStateKey::HUD(0, rBlendMode::Alpha);
+        rRenderQueue::Instance().Submit(rRenderPhase::HUD, state, vertices.data(), vertices.size());
     }
 }
 

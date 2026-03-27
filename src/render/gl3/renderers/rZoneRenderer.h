@@ -35,11 +35,6 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 //!
 //! This provides an optional path for zone rendering that uses
 //! the rRenderQueue instead of immediate mode. Enable with
-//! USE_BATCHED_ZONES config option.
-
-//! Configuration: enable batched zone rendering
-extern bool sr_useBatchedZones;
-
 //=============================================================================
 // Zone shape types
 //=============================================================================
@@ -79,12 +74,18 @@ void rSubmitCircularZone(float posX, float posY, float radius,
 //! @param rotationAngle Rotation angle in radians
 //! @param r, g, b, a Zone color and alpha
 //! @param segments Number of segments around the circle
+//! @param segmentLength Fraction of segment arc to fill (0-1, creates gaps when < 1)
+//! @param segmentSteps Number of quads per segment
+//! @param floorRadiusPct Floor radius as percentage of zone radius (0-1)
 //! @param mode Filled or wireframe
 void rSubmitCircularZoneProximity(float posX, float posY, float radius,
                                   float bottom, float height, float heightMult,
                                   float rotationAngle,
                                   float r, float g, float b, float a,
                                   int segments = 11,
+                                  float segmentLength = 1.0f,
+                                  int segmentSteps = 1,
+                                  float floorRadiusPct = 0.0f,
                                   rZoneRenderMode mode = rZoneRenderMode::Filled);
 
 //=============================================================================
@@ -108,27 +109,14 @@ void rSubmitPolygonZone(float posX, float posY, float scaleX, float scaleY,
                         rZoneRenderMode mode = rZoneRenderMode::Filled);
 
 //=============================================================================
-// Zone floor rendering
-//=============================================================================
-
-//! Submit a circular zone floor (flat disc at z=0).
-//! @param posX, posY Zone center position
-//! @param radius Zone radius
-//! @param radiusScale Scale factor for floor radius (usually < 1)
-//! @param rotationAngle Rotation angle in radians
-//! @param r, g, b, a Zone color and alpha
-//! @param segments Number of segments around the circle
-void rSubmitZoneFloor(float posX, float posY, float radius, float radiusScale,
-                      float rotationAngle,
-                      float r, float g, float b, float a,
-                      int segments = 11);
-
-//=============================================================================
 // Frame lifecycle
 //=============================================================================
 
-//! Begin frame for zone rendering
+//! Begin frame for zone rendering (clears accumulated geometry)
 void rZoneRendererBeginFrame();
+
+//! Render all accumulated zone geometry immediately (call during frame, like walls)
+void rZoneRendererRender();
 
 //! Get statistics
 struct rZoneRenderStats

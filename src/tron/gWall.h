@@ -44,6 +44,10 @@ class rWallGeometryCollector;
 
 namespace Game { class PlayerWallSync; }
 
+//! Clear and flush rim wall batch geometry accumulators
+void gWallRim_BeginBatch();
+void gWallRim_FlushBatch(class rITexture* defaultTexture);
+
 class gWallRim:public eWallRim{
 public:
     gWallRim(eGrid *grid, REAL h=10000);
@@ -241,9 +245,9 @@ public:
     };
 
     // virtual void Render(const eCamera *cam);
-    void RenderList(bool list, gWallRenderMode, rWallGeometryCollector* collector = nullptr );
-    virtual void RenderNormal(const eCoord &x1,const eCoord &x2,REAL ta,REAL te,REAL r,REAL g,REAL b,REAL a, gWallRenderMode mode, rWallGeometryCollector* collector = nullptr );
-    virtual void RenderBegin(const eCoord &x1,const eCoord &x2,REAL ta,REAL te,REAL ra,REAL rb,REAL r,REAL g,REAL b,REAL a, gWallRenderMode mode, rWallGeometryCollector* collector = nullptr );
+    void RenderList(bool list, gWallRenderMode, rWallGeometryCollector* collector );
+    virtual void RenderNormal(const eCoord &x1,const eCoord &x2,REAL ta,REAL te,REAL r,REAL g,REAL b,REAL a, gWallRenderMode mode, rWallGeometryCollector* collector );
+    virtual void RenderBegin(const eCoord &x1,const eCoord &x2,REAL ta,REAL te,REAL ra,REAL rb,REAL r,REAL g,REAL b,REAL a, gWallRenderMode mode, rWallGeometryCollector* collector );
 #endif
 
     virtual bool ActionOnQuit();

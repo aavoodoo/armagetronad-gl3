@@ -30,6 +30,8 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #ifndef DEDICATED
 #include "rGL.h"
 #include "tConsole.h"  // For tERR_WARN macro
+#include "rRender.h"   // For sr_PrepareForVBODraw()
+#include "rShader.h"   // For rShaderManager
 #endif
 
 //=============================================================================
@@ -117,6 +119,11 @@ void rRenderBucket::Clear()
 {
     triangleVertices_.clear();
     lineVertices_.clear();
+    // CRITICAL: Reset upload tracking so new data gets uploaded on next frame
+    // Without this, the size check in Upload() would skip uploading new vertex data
+    // because the size would be the same (but content different, e.g. alpha values for fading)
+    uploadedTriangleCount_ = 0;
+    uploadedLineCount_ = 0;
 }
 
 void rRenderBucket::AddTriangles(const rVertex20* vertices, size_t count)
@@ -343,9 +350,50 @@ void rRenderBucket::RenderTriangles()
 #ifndef DEDICATED
     if (triangleVAO_ != 0 && !triangleVertices_.empty())
     {
+        // CRITICAL: Set texture matrix on renderer's stack BEFORE sr_PrepareForVBODraw
+        // because sr_PrepareForVBODraw uploads the current matrix stack to the UBO.
+        // SetUniformMatrix4 doesn't work for UBO uniforms!
+        if (state_.flags & rRenderStateKey::UseTexMatrix)
+        {
+            // Set custom texture matrix on the renderer's stack
+            TexMatrix();
+            LoadMatrix(state_.texMatrix);
+        }
+        else
+        {
+            // Set identity texture matrix
+            TexMatrix();
+            IdentityMatrix();
+        }
+
+        // CRITICAL: Set the renderer's lighting state to false for HUD/batch rendering
+        // This ensures PrepareForVBODraw() uses correct state
+        sr_SetLightingEnabled(false);
+
+        // Prepare shader state for VBO drawing - this uploads matrices to UBO
+        sr_PrepareForVBODraw();
+
+        // Set shader uniforms for batch rendering
+        // IMPORTANT: These must be set AFTER sr_PrepareForVBODraw() to override any cached values
+        rShader* shader = rShaderManager::Instance().Get(rShaderManager::SHADER_UBER);
+        if (shader && shader->IsValid())
+        {
+            int useTexture = (state_.flags & rRenderStateKey::UseTexture) ? 1 : 0;
+            int useVertexColor = (state_.flags & rRenderStateKey::UseVertexColor) ? 1 : 0;
+            int useLighting = (state_.flags & rRenderStateKey::UseLighting) ? 1 : 0;
+
+            // Set shader feature flags based on render state
+            shader->SetUniform("uUseTexture", useTexture);
+            shader->SetUniform("uUseVertexColor", useVertexColor);
+            shader->SetUniform("uUseLighting", useLighting);
+        }
+
         glBindVertexArray(triangleVAO_);
         glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(triangleVertices_.size()));
         glBindVertexArray(0);
+
+        // Restore modelview as current stack (TexMatrix() above switched to texture)
+        ModelMatrix();
     }
 #endif
 }
@@ -355,9 +403,44 @@ void rRenderBucket::RenderLines()
 #ifndef DEDICATED
     if (lineVAO_ != 0 && !lineVertices_.empty())
     {
+        // CRITICAL: Set texture matrix on renderer's stack BEFORE sr_PrepareForVBODraw
+        if (state_.flags & rRenderStateKey::UseTexMatrix)
+        {
+            TexMatrix();
+            LoadMatrix(state_.texMatrix);
+        }
+        else
+        {
+            TexMatrix();
+            IdentityMatrix();
+        }
+
+        // CRITICAL: Set the renderer's lighting state to false for batch rendering
+        sr_SetLightingEnabled(false);
+
+        // Prepare shader state for VBO drawing - this uploads matrices to UBO
+        sr_PrepareForVBODraw();
+
+        // Set shader uniforms for batch rendering
+        // IMPORTANT: These must be set AFTER sr_PrepareForVBODraw() to override any cached values
+        rShader* shader = rShaderManager::Instance().Get(rShaderManager::SHADER_UBER);
+        if (shader && shader->IsValid())
+        {
+            int useTexture = (state_.flags & rRenderStateKey::UseTexture) ? 1 : 0;
+            int useVertexColor = (state_.flags & rRenderStateKey::UseVertexColor) ? 1 : 0;
+            int useLighting = (state_.flags & rRenderStateKey::UseLighting) ? 1 : 0;
+
+            shader->SetUniform("uUseTexture", useTexture);
+            shader->SetUniform("uUseVertexColor", useVertexColor);
+            shader->SetUniform("uUseLighting", useLighting);
+        }
+
         glBindVertexArray(lineVAO_);
         glDrawArrays(GL_LINES, 0, static_cast<GLsizei>(lineVertices_.size()));
         glBindVertexArray(0);
+
+        // Restore modelview as current stack (TexMatrix() above switched to texture)
+        ModelMatrix();
     }
 #endif
 }

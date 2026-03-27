@@ -594,105 +594,6 @@ void cCockpit::ProcessWidgetCore(node cur, cWidget::Base &widget) {
 }
 
 
-//void cCockpit::RenderPlayer(float factor) {
-//    if(m_FocusPlayer != 0 && m_ViewportPlayer != 0) {
-//        Color(1,1,1);
-//        if(m_Player->cam) {
-//
-//            if (m_FocusCycle && ( !m_Player->netPlayer || !m_Player->netPlayer->IsChatting()) && se_GameTime()>-2){
-//                //h->Speed()>maxmeterspeed?maxmeterspeed+=10:1;
-//
-//                for(widget_list_t::const_iterator i=m_Widgets.begin(); i!=m_Widgets.end(); ++i)
-//                {
-//                    int cam = (*i)->GetCam();
-//                    switch(m_Player->cam->GetCamMode()) {
-//                    case CAMERA_IN:
-//                    case CAMERA_SMART_IN:
-//                        if(!(cam & in)) continue;
-//                        break;
-//                    case CAMERA_CUSTOM:
-//                        if(!(cam & custom)) continue;
-//                        break;
-//                    case CAMERA_FREE:
-//                        if(!(cam & free)) continue;
-//                        break;
-//                    case CAMERA_FOLLOW:
-//                        if(!(cam & follow)) continue;
-//                        break;
-//                    case CAMERA_SMART:
-//                        if(!(cam & smart)) continue;
-//                        break;
-//                    case CAMERA_SERVER_CUSTOM:
-//                        if(!(cam & server_custom)) continue;
-//                        break;
-//                    case CAMERA_MER:
-//                        if(!(cam & mer)) continue;
-//                        break;
-//                    case CAMERA_COUNT:
-//                        continue; //not handled, no sense?!
-//                    }
-//                    if ((*i)->Active()) {
-//                        if(cWidget::WithCoordinates *coordWidget = dynamic_cast<cWidget::WithCoordinates *>(&(*(*i)))) {
-//                            coordWidget->SetFactor(factor);
-//                        }
-//                        (*i)->Render();
-//                    }
-//                }
-//                //  bool displayfastest = true;// put into global, set via menusytem... subby to do.make sr_DISPLAYFASTESTout
-//
-//            }
-//        }
-//    }
-//
-//}
-//void cCockpit::RenderRootwindow() {
-//    if( m_Player == 0 ) return;
-//    if(m_ViewportPlayer == 0) return;
-//
-//    sr_ResetRenderState(true);
-//    glViewport (GLsizei(0),
-//                GLsizei(0),
-//                GLsizei(sr_screenWidth),
-//                GLsizei(sr_screenWidth));
-//
-//    //BeginLineLoop();
-//    //Color(1.,1.,1.,1.);
-//    //Vertex(-.1,-.1);
-//    //Vertex( .1,-.1);
-//    //Vertex( .1, .1);
-//    //Vertex(-.1, .1);
-//    //RenderEnd();
-//    for(widget_list_t::const_iterator i=m_Widgets.begin(); i!=m_Widgets.end(); ++i) {
-//        if((*i)->Active()) {
-//            (*i)->Render();
-//        }
-//    }
-//}
-//
-//void cCockpit::RenderCycle(gCycle const &cycle) {
-//    m_ViewportPlayer = m_FocusPlayer = cycle.Player();
-//    if(m_FocusPlayer != 0) {
-//        m_FocusCycle = dynamic_cast<gCycle *>(m_FocusPlayer->Object());
-//    } else {
-//        m_FocusCycle = 0;
-//    }
-//    //if( m_Player == 0 ) return;
-//    if(m_ViewportPlayer == 0) return;
-//
-//    bool gl_depth_test = glIsEnabled(GL_DEPTH_TEST);
-//    glDisable(GL_DEPTH_TEST);
-//
-//    for(widget_list_t::const_iterator i=m_Widgets.begin(); i!=m_Widgets.end(); ++i) {
-//        if((*i)->Active()) {
-//            (*i)->Render();
-//        }
-//    }
-//
-//    if(gl_depth_test) {
-//        glEnable(GL_DEPTH_TEST);
-//    }
-//}
-
 void cCockpit::SetCycle(gCycle const &cycle) {
     m_ViewportPlayer = m_FocusPlayer = cycle.Player();
     if(m_FocusPlayer != 0) {
@@ -703,7 +604,8 @@ void cCockpit::SetCycle(gCycle const &cycle) {
 }
 
 void cCockpit::Render() {
-    // Set HUD render context to disable animated shader effects
+    // Set HUD render context to disable animated shader effects (save/restore to avoid leak)
+    rRenderContext prevCtx = sr_GetRenderContext();
     sr_SetRenderContext(rRenderContext::HUD);
 
     switch(m_Type) {
@@ -765,7 +667,10 @@ void cCockpit::Render() {
         }
         break;
     case VIEWPORT_CYCLE: {
-            if(m_ViewportPlayer == 0) return;
+            if(m_ViewportPlayer == 0) {
+                sr_SetRenderContext(prevCtx);
+                return;
+            }
 
             bool depth_test_was_enabled = RenderIsEnabled(rCapability::DepthTest);
             RenderDisableState(rCapability::DepthTest);
@@ -781,6 +686,7 @@ void cCockpit::Render() {
             }
         } break;
     }
+    sr_SetRenderContext(prevCtx);
 }
 
 void cCockpit::BeforeRoundProcess() {

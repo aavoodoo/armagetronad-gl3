@@ -30,6 +30,9 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "rSDL.h"
 
 #include "tConfiguration.h"
+#include <cstring>
+#include <cmath>
+#include <algorithm>
 
 // floor mirror
 #ifndef DEDICATED
@@ -48,7 +51,10 @@ static tSettingItem<REAL> f_m("FLOOR_MIRROR_INT",sr_floorMirror_strength);
 #include "rScreen.h"
 #include "rRender.h"
 #include "rSkyFloorRenderer.h"
+#include "rZoneRenderer.h"
 #include "rGL3Render.h"
+#include "rRenderQueue.h"
+#include "rVertex.h"
 #include "eWall.h"
 #include "eAdvWall.h"
 #include "eFloor.h"
@@ -146,16 +152,13 @@ static void se_SelectUpperSky()
 // if the rip bug is activated, don't use the rim to draw the floor
 extern short se_bugRip;
 
-// passes a vertex with z-projected texture coordinates to OpenGL
-static inline void TexVertex( REAL x, REAL y, REAL h)
-{
-    TexCoord(x, y);
-    Vertex  (x, y, h);
-}
-
 // renders a finite rectangle
-static void finite_xy_plane( const eCoord &pos,const eCoord &dir,REAL h, eRectangle rect )
+// texScaleU/V override the texture scale (0 = use default 1/gridSize)
+static void finite_xy_plane( const eCoord &pos,const eCoord &dir,REAL h, eRectangle rect,
+                             rBlendMode blend = rBlendMode::Alpha,
+                             float texScaleU = 0, float texScaleV = 0 )
 {
+#ifndef DEDICATED
     // expand plane to camera position to avoid embarrasing reflection bug
     if ( sr_floorMirror )
         rect.Include( pos );
@@ -166,18 +169,76 @@ static void finite_xy_plane( const eCoord &pos,const eCoord &dir,REAL h, eRectan
     REAL hx = rect.GetHigh().x;
     REAL hy = rect.GetHigh().y;
 
-    // draw rectangle as triangle fan (good for avoiding artefacts near pos)
-    BeginTriangleFan();
-    TexVertex( pos.x-dir.x, pos.y-dir.y, h );
-    TexVertex(lx, ly, h);
-    TexVertex(lx, hy, h);
-    TexVertex(hx, hy, h);
-    TexVertex(hx, ly, h);
-    TexVertex(lx, ly, h);
-    RenderEnd();
+    // Convert triangle fan to batch rendering
+    // Triangle fan: center vertex + ring of 5 vertices
+    // Fan vertices: v0 (center), v1(lx,ly), v2(lx,hy), v3(hx,hy), v4(hx,ly), v5(lx,ly)
+    // Triangles: (v0,v1,v2), (v0,v2,v3), (v0,v3,v4), (v0,v4,v5)
+
+    // Get current texture and color
+    GLint textureId = 0;
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &textureId);
+
+    GLfloat color[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+    RenderGetColor(color);
+    uint8_t r = static_cast<uint8_t>(color[0] * 255.0f);
+    uint8_t g = static_cast<uint8_t>(color[1] * 255.0f);
+    uint8_t b = static_cast<uint8_t>(color[2] * 255.0f);
+    uint8_t a = static_cast<uint8_t>(color[3] * 255.0f);
+
+    // rVertex20 stores texcoords as int16 (range -1.0..1.0). World-space coords
+    // (0-200+) would overflow, so we normalize by worldScale and compensate via
+    // texture matrix: shader computes (coord/worldScale) * (worldScale/gridSize) = coord/gridSize
+    REAL gridSize = se_GridSize();
+
+    // Center vertex
+    REAL cx = pos.x - dir.x;
+    REAL cy = pos.y - dir.y;
+
+    // Compute worldScale from all vertex coordinates
+    REAL worldScale = std::abs(cx);
+    worldScale = std::max(worldScale, std::abs(cy));
+    worldScale = std::max(worldScale, std::abs(lx));
+    worldScale = std::max(worldScale, std::abs(ly));
+    worldScale = std::max(worldScale, std::abs(hx));
+    worldScale = std::max(worldScale, std::abs(hy));
+    if (worldScale < 1.0f) worldScale = 1.0f;
+
+    // Build texture matrix. Default: Scale(worldScale/gridSize) for uniform tiling.
+    // texScaleU/V override for effects like cross-hatch (TWOTEXTURE mode).
+    float tsU = texScaleU != 0 ? texScaleU : static_cast<float>(1.0 / gridSize);
+    float tsV = texScaleV != 0 ? texScaleV : static_cast<float>(1.0 / gridSize);
+    float texMatrix[16] = {0};
+    texMatrix[0]  = static_cast<float>(worldScale) * tsU;
+    texMatrix[5]  = static_cast<float>(worldScale) * tsV;
+    texMatrix[10] = 1.0f;
+    texMatrix[15] = 1.0f;
+
+    // Build vertices with normalized texture coordinates
+    float invWS = static_cast<float>(1.0 / worldScale);
+    rVertex20 v0(cx, cy, h, r, g, b, a, cx * invWS, cy * invWS);
+    rVertex20 v1(lx, ly, h, r, g, b, a, lx * invWS, ly * invWS);
+    rVertex20 v2(lx, hy, h, r, g, b, a, lx * invWS, hy * invWS);
+    rVertex20 v3(hx, hy, h, r, g, b, a, hx * invWS, hy * invWS);
+    rVertex20 v4(hx, ly, h, r, g, b, a, hx * invWS, ly * invWS);
+
+    // Generate 4 triangles from fan (center + 4 edges, closing back to v1)
+    rVertex20 verts[12] = {
+        v0, v1, v2,
+        v0, v2, v3,
+        v0, v3, v4,
+        v0, v4, v1
+    };
+
+    // Submit with texture matrix for proper tiling
+    rRenderStateKey state = rRenderStateKey::Textured(textureId, blend);
+    state.SetTexMatrix(texMatrix);
+    rRenderQueue::Instance().Submit(rRenderPhase::Sky, state, verts, 12);
+#endif
 }
 
-static void infinity_xy_plane(eCoord const & pos, const eCoord &dir,REAL h=0){
+static void infinity_xy_plane(eCoord const & pos, const eCoord &dir,REAL h=0,
+                              rBlendMode blend = rBlendMode::Alpha,
+                              float texScaleU = 0, float texScaleV = 0){
     bool use_rim=false;
     REAL zero=0;
 
@@ -191,35 +252,72 @@ static void infinity_xy_plane(eCoord const & pos, const eCoord &dir,REAL h=0){
     use_rim |= !sr_infinityPlane;
 
     if (use_rim){
-        finite_xy_plane( pos, dir, h, eWallRim::GetBounds() );
+        finite_xy_plane( pos, dir, h, eWallRim::GetBounds(), blend, texScaleU, texScaleV );
     }
     else
     {
+#ifndef DEDICATED
         if (!sr_infinityPlane)
             zero=.001;
 
-        BeginTriangleFan();
+        // Convert triangle fan to batch rendering
+        // Triangle fan: center vertex + ring of vertices
+        // Fan vertices: v0 (center), v1, v2, v3, v4, v5
+        // Triangles: (v0,v1,v2), (v0,v2,v3), (v0,v3,v4), (v0,v4,v5)
 
-        TexCoord(pos.x-dir.x, pos.y-dir.y, h, 1);
-        Vertex  (pos.x-dir.x, pos.y-dir.y, h, 1);
+        // Get current texture and color
+        GLint textureId = 0;
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &textureId);
 
-        TexCoord(1,0.1,zero*h,zero);
-        Vertex  (1,0.1,zero*h,zero);
+        GLfloat color[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+        RenderGetColor(color);
+        uint8_t r = static_cast<uint8_t>(color[0] * 255.0f);
+        uint8_t g = static_cast<uint8_t>(color[1] * 255.0f);
+        uint8_t b = static_cast<uint8_t>(color[2] * 255.0f);
+        uint8_t a = static_cast<uint8_t>(color[3] * 255.0f);
 
-        TexCoord(0.1,1.1,zero*h,zero);
-        Vertex  (0.1,1.1,zero*h,zero);
+        // Center vertex has world-space coords that can exceed int16 texcoord range.
+        // Normalize all texcoords by worldScale, compensate via texture matrix.
+        REAL gridSize = se_GridSize();
+        float cx = pos.x - dir.x;
+        float cy = pos.y - dir.y;
 
-        TexCoord(-1,0.1,zero*h,zero);
-        Vertex  (-1,0.1,zero*h,zero);
+        // worldScale covers center and ring vertices (ring is ±1.1 max)
+        float worldScale = std::max({std::abs(cx), std::abs(cy), 1.1f});
 
+        // Texture matrix (texScaleU/V override for cross-hatch effects)
+        float tsU = texScaleU != 0 ? texScaleU : 1.0f / static_cast<float>(gridSize);
+        float tsV = texScaleV != 0 ? texScaleV : 1.0f / static_cast<float>(gridSize);
+        float texMatrix[16] = {0};
+        texMatrix[0]  = worldScale * tsU;
+        texMatrix[5]  = worldScale * tsV;
+        texMatrix[10] = 1.0f;
+        texMatrix[15] = 1.0f;
 
-        TexCoord(0.1,-1.1,zero*h,zero);
-        Vertex  (0.1,-1.1,zero*h,zero);
+        float invWS = 1.0f / worldScale;
 
-        TexCoord(1,0.1,zero*h,zero);
-        Vertex  (1,0.1,zero*h,zero);
+        // Ring vertices for infinity effect (projective-like, small coords)
+        struct RingVert { float x, y, z; };
+        RingVert ring[5] = {
+            { 1.0f,  0.1f, zero*h},
+            { 0.1f,  1.1f, zero*h},
+            {-1.0f,  0.1f, zero*h},
+            { 0.1f, -1.1f, zero*h},
+            { 1.0f,  0.1f, zero*h}
+        };
 
-        RenderEnd();
+        rVertex20 verts[12];
+        for (int i = 0; i < 4; i++)
+        {
+            verts[i*3 + 0] = rVertex20(cx, cy, h, r, g, b, a, cx * invWS, cy * invWS);
+            verts[i*3 + 1] = rVertex20(ring[i].x, ring[i].y, ring[i].z, r, g, b, a, ring[i].x * invWS, ring[i].y * invWS);
+            verts[i*3 + 2] = rVertex20(ring[i+1].x, ring[i+1].y, ring[i+1].z, r, g, b, a, ring[i+1].x * invWS, ring[i+1].y * invWS);
+        }
+
+        rRenderStateKey state = rRenderStateKey::Textured(textureId, blend);
+        state.SetTexMatrix(texMatrix);
+        rRenderQueue::Instance().Submit(rRenderPhase::Sky, state, verts, 12);
+#endif
     }
 }
 
@@ -308,32 +406,19 @@ private:
 };
 
 void paint_sr_lowerSky(eGrid *grid, int viewer,bool sr_upperSky, eCamera* cam ){
-    TexMatrix();
-    IdentityMatrix();
-    ScaleMatrix(.005,.005,.005);
-    RenderEnableState(rCapability::Texture2D);
-    RenderDisableState(rCapability::CullFace);
-
-    if (sr_skyWobble){
-        TranslateMatrix(se_GameTime()*.1,se_GameTime()*.07145,0);
-        ScaleMatrix(1+.2*sin(se_GameTime()),1+.1*cos(se_GameTime()),1);
-        TranslateMatrix(-300,-200,0);
-    }
-
+    // TODO: Sky texture scale (.005) and wobble effect are not yet passed to
+    // infinity_xy_plane's batch texture matrix. Currently uses gridSize-based scale.
     se_SelectSky();
 
     REAL sa=(se_lowerSkyHeight-z)*.1;
     if (sa>1) sa=1;
     if (!sr_upperSky){
         sa=1;
-        RenderBlendFunc(rBlendFactor::SrcAlpha, rBlendFactor::Zero);
     }
     if (sa>0){
         Color(1,1,1,sa);
         infinity_xy_plane(cam->CameraPos(),cam->CameraDir(),se_lowerSkyHeight);
     }
-    if (!sr_upperSky && sr_alphaBlend)
-        RenderBlendFunc(rBlendFactor::SrcAlpha, rBlendFactor::OneMinusSrcAlpha);
 }
 
 void eGrid::display_simple( eCamera* cam, int viewer,bool floor,
@@ -356,7 +441,6 @@ void eGrid::display_simple( eCamera* cam, int viewer,bool floor,
 
     if (sr_upperSky || se_BlackSky()){
         if (se_BlackSky()){
-            // Use batched rendering if enabled
             if (sr_useBatchedSkyFloor && z < se_lowerSkyHeight)
             {
                 rSubmitBlackSky(
@@ -368,33 +452,24 @@ void eGrid::display_simple( eCamera* cam, int viewer,bool floor,
             }
             else
             {
-                //glDisable(GL_TEXTURE);
-                RenderDisableState(rCapability::Texture2D);
-
                 Color(0,0,0);
-
                 if ( z < se_lowerSkyHeight )
                     infinity_xy_plane(cam->CameraPos(), cam->CameraDir(), se_lowerSkyHeight);
-
-                RenderEnableState(rCapability::Texture2D);
             }
+            rRenderQueue::Instance().ExecutePhase(rRenderPhase::Sky);
         }
         else {
-            TexMatrix();
-            IdentityMatrix();
-            ScaleMatrix(se_upperSkyScale,se_upperSkyScale,se_upperSkyScale);
-
             se_SelectUpperSky();
-
             Color(se_upperSkyColorR,se_upperSkyColorG,se_upperSkyColorB);
-
             if ( z < se_upperSkyHeight )
                 infinity_xy_plane(cam->CameraPos(), cam->CameraDir(), se_upperSkyHeight);
+            rRenderQueue::Instance().ExecutePhase(rRenderPhase::Sky);
         }
     }
 
     if (sr_lowerSky && !sr_highRim){
         paint_sr_lowerSky(this, viewer,sr_upperSky, cam);
+        rRenderQueue::Instance().ExecutePhase(rRenderPhase::Sky);
     }
 
     if (floor){
@@ -430,68 +505,68 @@ void eGrid::display_simple( eCamera* cam, int viewer,bool floor,
                 int xn=static_cast<int>(x/SIDELEN);
                 int yn=static_cast<int>(y/SIDELEN);
 
-
-                //glDisable(GL_TEXTURE);
-                RenderDisableState(rCapability::Texture2D);
-
 	#define INTENSITY(x,xx) (1-(((x)-(xx))*((x)-(xx))/(EXTENSION*SIDELEN*EXTENSION*SIDELEN)))
 
+                // Get base floor color
+                se_SetFloorColor(1.0, 1.0);
+                float floorCol[4];
+                RenderGetColor(floorCol);
+                uint8_t fr = static_cast<uint8_t>(floorCol[0] * 255.0f);
+                uint8_t fg = static_cast<uint8_t>(floorCol[1] * 255.0f);
+                uint8_t fb = static_cast<uint8_t>(floorCol[2] * 255.0f);
 
-                BeginLines();
+                std::vector<rVertex20> gridLines;
+                gridLines.reserve((2*EXTENSION+1) * 4);
                 for(int i=xn-EXTENSION;i<=xn+EXTENSION;i++){
                     REAL intens=INTENSITY(i*SIDELEN,x);
                     if (intens<0) intens=0;
-                    se_SetFloorColor(intens,intens);
-                    Vertex(i*SIDELEN,y-SIDELEN*(EXTENSION+1));
-                    Vertex(i*SIDELEN,y+SIDELEN*(EXTENSION+1));
+                    uint8_t a = static_cast<uint8_t>(intens * 255.0f);
+                    gridLines.push_back(rVertex20(i*SIDELEN, y-SIDELEN*(EXTENSION+1), 0, fr, fg, fb, a, 0, 0));
+                    gridLines.push_back(rVertex20(i*SIDELEN, y+SIDELEN*(EXTENSION+1), 0, fr, fg, fb, a, 0, 0));
                 }
                 for(int j=yn-EXTENSION;j<=yn+EXTENSION;j++){
                     REAL intens=INTENSITY(j*SIDELEN,y);
                     if (intens<0) intens=0;
-                    se_SetFloorColor(intens,intens);
-                    Vertex(x-(EXTENSION+1)*SIDELEN,j*SIDELEN);
-                    Vertex(x+(EXTENSION+1)*SIDELEN,j*SIDELEN);
+                    uint8_t a = static_cast<uint8_t>(intens * 255.0f);
+                    gridLines.push_back(rVertex20(x-(EXTENSION+1)*SIDELEN, j*SIDELEN, 0, fr, fg, fb, a, 0, 0));
+                    gridLines.push_back(rVertex20(x+(EXTENSION+1)*SIDELEN, j*SIDELEN, 0, fr, fg, fb, a, 0, 0));
                 }
-                RenderEnd();
+                rRenderStateKey state = rRenderStateKey::Colored(rBlendMode::Alpha);
+                rRenderQueue::Instance().SubmitLines(rRenderPhase::Sky, state, gridLines.data(), gridLines.size());
+                rRenderQueue::Instance().ExecutePhase(rRenderPhase::Sky);
             }
             break;
 
         case rFLOOR_TEXTURE:
-            TexMatrix();
-            IdentityMatrix();
-            ScaleMatrix(1/se_GridSize(),1/se_GridSize(),1.);
-
+            // Texture matrix setup handled by batch state key in infinity_xy_plane
             se_SelectFloorTexture();
             se_SetFloorColor(flooralpha);
 
             infinity_xy_plane( cam->CameraPos(), cam->CameraDir());
+            rRenderQueue::Instance().ExecutePhase(rRenderPhase::Sky);
 
             break;
 
         case rFLOOR_TWOTEXTURE:
-            se_SetFloorColor(flooralpha);
+            {
+                REAL gs = 1.0f / se_GridSize();
 
-            TexMatrix();
-            IdentityMatrix();
-            REAL gs = 1/se_GridSize();
-            ScaleMatrix(0.01*gs,gs,1.);
+                // Pass A: horizontal stretch, alpha blend
+                se_SetFloorColor(flooralpha);
+                se_SelectFloorTextureA();
+                infinity_xy_plane( cam->CameraPos(), cam->CameraDir(), 0,
+                                   rBlendMode::Alpha, 0.01f*gs, gs );
+                // Execute pass A immediately so it's on screen before pass B
+                rRenderQueue::Instance().ExecutePhase(rRenderPhase::Sky);
 
-            se_SelectFloorTextureA();
-            infinity_xy_plane( cam->CameraPos(), cam->CameraDir()); 
-
-            se_SetFloorColor(flooralpha);
-
-            TexMatrix();
-            IdentityMatrix();
-            ScaleMatrix(gs,.01*gs,1.);
-
-            se_SelectFloorTextureB();
-
-            RenderDepthFunc(rCompareFunc::LEqual);
-            RenderBlendFunc(rBlendFactor::SrcAlpha, rBlendFactor::One);
-            infinity_xy_plane( cam->CameraPos(), cam->CameraDir() );
-            RenderBlendFunc(rBlendFactor::SrcAlpha, rBlendFactor::OneMinusSrcAlpha);
-
+                // Pass B: vertical stretch, additive blend on top
+                se_SetFloorColor(flooralpha);
+                se_SelectFloorTextureB();
+                infinity_xy_plane( cam->CameraPos(), cam->CameraDir(), 0,
+                                   rBlendMode::Additive, gs, 0.01f*gs );
+                // Execute pass B immediately
+                rRenderQueue::Instance().ExecutePhase(rRenderPhase::Sky);
+            }
             break;
         }
     }
@@ -515,6 +590,7 @@ void eGrid::display_simple( eCamera* cam, int viewer,bool floor,
 
         if (sr_lowerSky && sr_highRim){
             paint_sr_lowerSky(this, viewer,sr_upperSky, cam);
+            rRenderQueue::Instance().ExecutePhase(rRenderPhase::Sky);
 
             TexMatrix();
             IdentityMatrix();
@@ -545,12 +621,21 @@ void eGrid::display_simple( eCamera* cam, int viewer,bool floor,
 
     sr_CheckGLError();
 
+    // Floor geometry is now executed immediately within each floor detail case
+    // using the Sky phase (no depth test/write) to match the original rendering state.
+
     if (gameObjects)
     {
         // Set render context for game objects (cycles, walls, etc.)
         // Note: This is a generic context; specific object rendering may set more specific contexts
         sr_SetRenderContext(rRenderContext::Game3D);
         eGameObject::RenderAll(this, cam);
+
+        // Execute transparent phase (zones, alpha walls, etc.)
+        rRenderQueue::Instance().ExecutePhase(rRenderPhase::Transparent);
+
+        // Execute effects phase (explosions, sparks) - must be done while 3D camera is active
+        rRenderQueue::Instance().ExecutePhase(rRenderPhase::Effects);
     }
 
     eDebugLine::Render();
@@ -559,48 +644,33 @@ void eGrid::display_simple( eCamera* cam, int viewer,bool floor,
     ePath::RenderLast();
 
     if (debug_grid){
-        //glDisable(GL_TEXTURE);
-        RenderDisableState(rCapability::Texture2D);
-        RenderDisableState(rCapability::Lighting);
-        BeginLines();
+        std::vector<rVertex20> debugLines;
+        debugLines.reserve(edges.Len() * 6 + points.Len() * 2);
 
         int i;
         for(i=edges.Len()-1;i>=0;i--){
             eHalfEdge *e=edges[i];
-            if (e->Face())
-                Color(1,1,1,1);
-            else
-                Color(0,0,1,1);
+            uint8_t cr, cg, cb;
+            if (e->Face()) { cr=255; cg=255; cb=255; }
+            else           { cr=0;   cg=0;   cb=255; }
 
-            Vertex(e->Point()->x,e->Point()->y,10);
-            Vertex(e->Point()->x,e->Point()->y,15);
-            Vertex(e->Point()->x,e->Point()->y,.1);
-            Vertex(e->other->Point()->x,e->other->Point()->y,.1);
-            Vertex(e->other->Point()->x,e->other->Point()->y,10);
-            Vertex(e->other->Point()->x,e->other->Point()->y,15);
-
+            debugLines.push_back(rVertex20(e->Point()->x, e->Point()->y, 10, cr, cg, cb, 255, 0, 0));
+            debugLines.push_back(rVertex20(e->Point()->x, e->Point()->y, 15, cr, cg, cb, 255, 0, 0));
+            debugLines.push_back(rVertex20(e->Point()->x, e->Point()->y, .1f, cr, cg, cb, 255, 0, 0));
+            debugLines.push_back(rVertex20(e->other->Point()->x, e->other->Point()->y, .1f, cr, cg, cb, 255, 0, 0));
+            debugLines.push_back(rVertex20(e->other->Point()->x, e->other->Point()->y, 10, cr, cg, cb, 255, 0, 0));
+            debugLines.push_back(rVertex20(e->other->Point()->x, e->other->Point()->y, 15, cr, cg, cb, 255, 0, 0));
         }
 
         for(i=points.Len()-1;i>=0;i--){
             ePoint *p=points[i];
-            Color(1,0,0,1);
-            Vertex(p->x,p->y,0);
-            Vertex(p->x,p->y,(p->GetRefcount()+1)*5);
+            debugLines.push_back(rVertex20(p->x, p->y, 0, 255, 0, 0, 255, 0, 0));
+            debugLines.push_back(rVertex20(p->x, p->y, (p->GetRefcount()+1)*5, 255, 0, 0, 255, 0, 0));
         }
-        /*
-        for(int i=sg_netPlayerWalls.Len()-1;i>=0;i--){
-          eEdge *e=sg_netPlayerWalls[i]->Edge();
-        Color(0,1,0,1);
 
-          Vertex(e->Point()->x,e->Point()->y,5);
-          Vertex(e->Point()->x,e->Point()->y,10);
-          Vertex(e->Point()->x,e->Point()->y,10);
-          Vertex(e->other->Point()->x,e->other->Point()->y,10);
-          Vertex(e->other->Point()->x,e->other->Point()->y,10);
-          Vertex(e->other->Point()->x,e->other->Point()->y,5);
-        }
-        */
-        RenderEnd();
+        rRenderStateKey state = rRenderStateKey::Colored(rBlendMode::Opaque);
+        rRenderQueue::Instance().SubmitLines(rRenderPhase::OpaqueDynamic, state, debugLines.data(), debugLines.size());
+        rRenderQueue::Instance().ExecutePhase(rRenderPhase::OpaqueDynamic);
     }
 #endif
 

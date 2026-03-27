@@ -33,6 +33,9 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 #include "rRender.h"
 #include "rScreen.h"
+#include "rVertex.h"
+#include "rRenderQueue.h"
+#include "rGL.h"
 #ifdef ENABLE_ZONESV1
 #include "gWinZone.h"
 #endif
@@ -69,114 +72,84 @@ extern std::deque<zZone *> sz_Zones;
 namespace cWidget {
 
 void Map::ClipperRect::Begin(Map &map, tCoord const &e1, tCoord const &e2) {
-    // Set clipping frame in map coordinates using clip planes
-    // GL3 renderer handles these via shader uniforms
-    GLdouble pl0[4] = {1.0, 0.0, 0.0, -e1.x };
-    GLdouble pl1[4] = {-1.0, 0.0, 0.0, e2.x };
-    GLdouble pl2[4] = {0.0, 1.0, 0.0, -e1.y };
-    GLdouble pl3[4] = {0.0, -1.0, 0.0, e2.y };
-    RenderClipPlane(0, pl0);
-    RenderEnableClipPlane(0);
-    RenderClipPlane(1, pl1);
-    RenderEnableClipPlane(1);
-    RenderClipPlane(2, pl2);
-    RenderEnableClipPlane(2);
-    RenderClipPlane(3, pl3);
-    RenderEnableClipPlane(3);
+    // Use scissor test instead of clip planes for hardware clipping
+    GLint vp[4];
+    glGetIntegerv(GL_VIEWPORT, vp);
+    int sx = vp[0] + static_cast<int>((e1.x + 1.0f) * 0.5f * vp[2]);
+    int sy = vp[1] + static_cast<int>((e1.y + 1.0f) * 0.5f * vp[3]);
+    int sw = static_cast<int>((e2.x - e1.x) * 0.5f * vp[2]);
+    int sh = static_cast<int>((e2.y - e1.y) * 0.5f * vp[3]);
+    glEnable(GL_SCISSOR_TEST);
+    glScissor(sx, sy, sw, sh);
 
-    // Add frame ...
-    map.m_foreground.BeginDraw();
-    BeginLineStrip();
-    //TODO: this should use a function of the rGradient.
-    map.m_foreground.DrawPoint(e1);
-    map.m_foreground.DrawPoint(tCoord(e2.x, e1.y));
-    map.m_foreground.DrawPoint(e2);
-    map.m_foreground.DrawPoint(tCoord(e1.x, e2.y));
-    map.m_foreground.DrawPoint(e1);
-    RenderEnd();
-    map.m_background.SetGradientEdges(e1, e2);
-    map.m_background.DrawRect(e1, e2);
+    // Frame border
+    {
+        rVertex20 frame[5] = {
+            map.m_foreground.GeneratePointVertex(e1),
+            map.m_foreground.GeneratePointVertex(tCoord(e2.x, e1.y)),
+            map.m_foreground.GeneratePointVertex(e2),
+            map.m_foreground.GeneratePointVertex(tCoord(e1.x, e2.y)),
+            map.m_foreground.GeneratePointVertex(e1)
+        };
+        rRenderQueue::Instance().SubmitLineStrip(rRenderPhase::Sky, map.m_foreground.GetRenderStateKey(), frame, 5);
+        rRenderQueue::Instance().ExecutePhase(rRenderPhase::Sky);
+        ModelMatrix();
+    }
+    // Background
+    {
+        map.m_background.SetGradientEdges(e1, e2);
+        std::vector<rVertex20> bg = map.m_background.GenerateRectVertices(e1, e2);
+
+        rRenderQueue::Instance().Submit(rRenderPhase::Sky, map.m_background.GetRenderStateKey(), bg.data(), bg.size());
+        rRenderQueue::Instance().ExecutePhase(rRenderPhase::Sky);
+        ModelMatrix();
+    }
 }
 
 void Map::ClipperRect::End() {
-    RenderDisableClipPlane(0);
-    RenderDisableClipPlane(1);
-    RenderDisableClipPlane(2);
-    RenderDisableClipPlane(3);
+    glDisable(GL_SCISSOR_TEST);
 }
 
+// ClipperCircle now delegates to rectangular scissor (simplified)
 Map::ClipperCircle::ClipperCircle() {
-    m_edges = RenderGetMaxClipPlanes();
-    // Clamp to valid range: minimum 3 (triangle), maximum 20
-    if(m_edges < 3) {
-        m_edges = 3;
-    } else if(m_edges > 20) {
-        m_edges = 20;
-    }
+    m_edges = 4; // unused, kept for interface compatibility
 }
-//the visible area is on the "left side" of the line, if you go from u to v
-void Map::ClipperCircle::Clip(int i, tCoord const &u, tCoord const &v) {
-    //BeginLines();
-    //Color(1,0,0);
-    //Vertex(u.x, u.y);
-    //Color(0,1,0);
-    //Vertex(v.x, v.y);
-    //RenderEnd();
-    if(u.x == v.x) {
-        GLdouble factor = (u.y>v.y) ? 1 : -1;
-        GLdouble pl[4] = {factor*1.0, 0.0, 0.0, -factor*v.x };
-        RenderClipPlane(i, pl);
-        RenderEnableClipPlane(i);
-    } else {
-        GLdouble factor = (u.x<v.x) ? -1 : 1;
-        GLdouble a = (v.y-u.y)/(v.x-u.x);
-        GLdouble pl[4] = {
-                             factor*-a,
-                             factor,
-                             0.,
-                             factor*-(u.y-a*u.x)
-                         };
-        RenderClipPlane(i, pl);
-        RenderEnableClipPlane(i);
-    }
-}
+void Map::ClipperCircle::Clip(int, tCoord const &, tCoord const &) {}
 void Map::ClipperCircle::Begin(Map &map, tCoord const &e1, tCoord const &e2) {
-    tCoord centre = .5*(e1+e2);
-    tCoord ab = .5*(e2-e1);
-    ab.x = fabs(ab.x); ab.y = fabs(ab.y);
-    float stepsize=M_PI*2/m_edges;
+    // Use square scissor instead of circular clip planes
+    GLint vp[4];
+    glGetIntegerv(GL_VIEWPORT, vp);
+    int sx = vp[0] + static_cast<int>((e1.x + 1.0f) * 0.5f * vp[2]);
+    int sy = vp[1] + static_cast<int>((e1.y + 1.0f) * 0.5f * vp[3]);
+    int sw = static_cast<int>((e2.x - e1.x) * 0.5f * vp[2]);
+    int sh = static_cast<int>((e2.y - e1.y) * 0.5f * vp[3]);
+    glEnable(GL_SCISSOR_TEST);
+    glScissor(sx, sy, sw, sh);
 
-	map.m_background.BeginDraw();
-	map.m_background.SetGradientEdges(centre - ab, centre + ab);
-	BeginPolygon();
-    for(int i = 0; i < m_edges; ++i) {
-        float t = (i+1)*stepsize;
-        tCoord next(centre.x+ab.x*cos(t), centre.y-ab.y*sin(t));
-        map.m_background.DrawPoint(next);
+    // Frame border
+    {
+        rVertex20 frame[5] = {
+            map.m_foreground.GeneratePointVertex(e1),
+            map.m_foreground.GeneratePointVertex(tCoord(e2.x, e1.y)),
+            map.m_foreground.GeneratePointVertex(e2),
+            map.m_foreground.GeneratePointVertex(tCoord(e1.x, e2.y)),
+            map.m_foreground.GeneratePointVertex(e1)
+        };
+        rRenderQueue::Instance().SubmitLineStrip(rRenderPhase::Sky, map.m_foreground.GetRenderStateKey(), frame, 5);
+        rRenderQueue::Instance().ExecutePhase(rRenderPhase::Sky);
+        ModelMatrix();
     }
-	RenderEnd();
-	RenderDisableState(rCapability::Texture2D);
-    tCoord last = centre + tCoord(ab.x, 0);
-	map.m_foreground.SetGradientEdges(centre - ab, centre + ab);
-	map.m_foreground.BeginDraw();
-    for(int i = 0; i < m_edges; ++i) {
-        float t = (i+1)*stepsize;
-        tCoord next(centre.x+ab.x*cos(t), centre.y-ab.y*sin(t));
-		BeginLines();
-        Vertex(next.x, next.y);
-        Vertex(last.x, last.y);
-        map.m_foreground.DrawPoint(next);
-        map.m_foreground.DrawPoint(last);
-		RenderEnd();
-        Clip(i, last, next);
-        last = next;
+    // Background
+    {
+        map.m_background.SetGradientEdges(e1, e2);
+        std::vector<rVertex20> bg = map.m_background.GenerateRectVertices(e1, e2);
+        rRenderQueue::Instance().Submit(rRenderPhase::Sky, map.m_background.GetRenderStateKey(), bg.data(), bg.size());
+        rRenderQueue::Instance().ExecutePhase(rRenderPhase::Sky);
+        ModelMatrix();
     }
-	RenderDisableState(rCapability::Texture2D);
 }
 void Map::ClipperCircle::End() {
-    for(int i = 0; i < m_edges; ++i) {
-        RenderDisableClipPlane(i); //according to the documentation you're allowed to do that
-    }
+    glDisable(GL_SCISSOR_TEST);
 }
 
 bool Map::Process(tXmlParser::node cur) {
@@ -373,6 +346,17 @@ void Map::DrawMap(bool rimWalls, bool cycleWalls,
     yscale *=zoom;
     xpos = x - m_centre.x * xscale + w / 2;
     ypos = y - m_centre.y * yscale + h / 2;
+    // Enable scissor for the widget area (all modes)
+    {
+        GLint vp[4];
+        glGetIntegerv(GL_VIEWPORT, vp);
+        int sx = vp[0] + static_cast<int>((x + 1.0f) * 0.5f * vp[2]);
+        int sy = vp[1] + static_cast<int>((y + 1.0f) * 0.5f * vp[3]);
+        int sw = static_cast<int>(w * 0.5f * vp[2]);
+        int sh = static_cast<int>(h * 0.5f * vp[3]);
+        glEnable(GL_SCISSOR_TEST);
+        glScissor(sx, sy, sw, sh);
+    }
     if(m_mode != MODE_STD) {
         m_clipper->Begin(*this, tCoord(x,y), tCoord(x+w, y+h));
     }
@@ -399,37 +383,50 @@ void Map::DrawMap(bool rimWalls, bool cycleWalls,
     if(m_mode != MODE_STD) {
         m_clipper->End();
     }
+    glDisable(GL_SCISSOR_TEST);
 }
 
 void Map::DrawRimWalls( tList<eWallRim> &list ) {
     if(sr_alphaBlend && m_mode == MODE_STD) {
         const eRectangle &bounds = eWallRim::GetBounds();
         const tCoord dims = bounds.GetHigh() - bounds.GetLow();
-        const float max = fmax(dims.x, dims.y); // make sure we get a square
+        const float max = fmax(dims.x, dims.y);
         m_background.SetGradientEdges(bounds.GetLow(), tCoord(bounds.GetLow().x + max, bounds.GetLow().y + max));
-        m_background.BeginDraw();
-        BeginPolygon();
-        for(std::vector<tCoord>::iterator iter = se_rimWallRubberBand.begin(); iter != se_rimWallRubberBand.end(); ++iter) {
-            m_background.DrawPoint(*iter);
+        // Polygon → triangle fan
+        if (se_rimWallRubberBand.size() >= 3) {
+            std::vector<rVertex20> polyVerts;
+            polyVerts.reserve((se_rimWallRubberBand.size() - 1) * 3);
+            rVertex20 v0 = m_background.GeneratePointVertex(se_rimWallRubberBand[0]);
+            for (size_t i = 1; i + 1 < se_rimWallRubberBand.size(); ++i) {
+                polyVerts.push_back(v0);
+                polyVerts.push_back(m_background.GeneratePointVertex(se_rimWallRubberBand[i]));
+                polyVerts.push_back(m_background.GeneratePointVertex(se_rimWallRubberBand[i+1]));
+            }
+
+
+            // Don't TransformVerticesByMVP — vertices are in world coords,
+            // the shader applies the map's MVP (currently on the matrix stack)
+            rRenderQueue::Instance().Submit(rRenderPhase::Sky, m_background.GetRenderStateKey(), polyVerts.data(), polyVerts.size());
+            rRenderQueue::Instance().ExecutePhase(rRenderPhase::Sky);
+            ModelMatrix();
         }
-        m_background.DrawPoint(se_rimWallRubberBand.front());
-        RenderEnd();
     }
-    RenderDisableState(rCapability::Texture2D);
-    Color(1, 1, 1, .5);
-    BeginLines();
+    // Rim wall outlines
     {
+        std::vector<rVertex20> lines;
+        lines.reserve(list.Len() * 2);
         for (int i=list.Len()-1; i >= 0; --i)
         {
             eWallRim *wall = list[i];
             eCoord begin = wall->EndPoint(0), end = wall->EndPoint(1);
-            Vertex(begin.x, begin.y);
-            Vertex(end.x, end.y);
+            lines.push_back(rVertex20(begin.x, begin.y, 0, 255, 255, 255, 127, 0, 0));
+            lines.push_back(rVertex20(end.x, end.y, 0, 255, 255, 255, 127, 0, 0));
         }
-
-
+        rRenderStateKey state = rRenderStateKey::Colored(rBlendMode::Alpha);
+        rRenderQueue::Instance().SubmitLines(rRenderPhase::Sky, state, lines.data(), lines.size());
+        rRenderQueue::Instance().ExecutePhase(rRenderPhase::Sky);
+        ModelMatrix();
     }
-    RenderEnd();
 }
 
 void Map::DrawWalls(tList<gNetPlayerWall> &list) {
@@ -437,7 +434,8 @@ void Map::DrawWalls(tList<gNetPlayerWall> &list) {
     double currentTime = se_GameTime();
     bool limitedLength = gCycle::WallsLength() > 0;
     double wallsStayUpDelay = gCycle::WallsStayUpDelay();
-    BeginLines();
+    std::vector<rVertex20> wallLines;
+    wallLines.reserve(len * 4);
     for(i=0; i<len; i++) {
         gNetPlayerWall *wall = list[i];
         gCycle *cycle = wall->Cycle();
@@ -448,7 +446,10 @@ void Map::DrawWalls(tList<gNetPlayerWall> &list) {
             alpha -= 2 * (currentTime - cycle->DeathTime() - wallsStayUpDelay);
             if(alpha <= 0) continue;
         }
-        Color(cycle->color_.r_, cycle->color_.g_, cycle->color_.b_, alpha);
+        uint8_t cr = static_cast<uint8_t>(cycle->color_.r_ * 255.0f);
+        uint8_t cg = static_cast<uint8_t>(cycle->color_.g_ * 255.0f);
+        uint8_t cb = static_cast<uint8_t>(cycle->color_.b_ * 255.0f);
+        uint8_t ca = static_cast<uint8_t>(alpha * 255.0f);
         double cycleDist = cycle->GetDistance();
         double minDist = limitedLength && cycleDist > wallsLength ? cycleDist - wallsLength : 0;
         const eCoord &begPos = wall->EndPoint(0), &endPos = wall->EndPoint(1);
@@ -467,14 +468,23 @@ void Map::DrawWalls(tList<gNetPlayerWall> &list) {
             if(curDist < minDist) curDist = minDist;
             curDist = (curDist - begDist) / lenDist;
             if(prevDangerous) {
-                Vertex(begPos.x + prevDist * (endPos.x - begPos.x), begPos.y + prevDist * (endPos.y - begPos.y));
-                Vertex(begPos.x +  curDist * (endPos.x - begPos.x), begPos.y +  curDist * (endPos.y - begPos.y));
+                float px = begPos.x + prevDist * (endPos.x - begPos.x);
+                float py = begPos.y + prevDist * (endPos.y - begPos.y);
+                float cx = begPos.x + curDist * (endPos.x - begPos.x);
+                float cy = begPos.y + curDist * (endPos.y - begPos.y);
+                wallLines.push_back(rVertex20(px, py, 0, cr, cg, cb, ca, 0, 0));
+                wallLines.push_back(rVertex20(cx, cy, 0, cr, cg, cb, ca, 0, 0));
             }
             prevDangerous = curDangerous;
             prevDist = curDist;
         }
     }
-    RenderEnd();
+    if (!wallLines.empty()) {
+        rRenderStateKey state = rRenderStateKey::Colored(rBlendMode::Alpha);
+        rRenderQueue::Instance().SubmitLines(rRenderPhase::Sky, state, wallLines.data(), wallLines.size());
+        rRenderQueue::Instance().ExecutePhase(rRenderPhase::Sky);
+        ModelMatrix();
+    }
 }
 
 void Map::DrawObjects(tCoord scale) {

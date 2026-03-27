@@ -36,6 +36,8 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 #ifndef DEDICATED
 #include "rRender.h"
+#include "rVertex.h"
+#include "rRenderQueue.h"
 #include "rTexture.h"
 #include "rFontSTB.h"
 #include "rGL.h"
@@ -378,17 +380,16 @@ rTextField::~rTextField(){
 
 #ifndef DEDICATED
     if (cursor && sr_glOut){
-        if (cursor==2)
-            Color(1,1,1,.5);
-        else
-            Color(1,1,0);
+        uint8_t cr, cg, cb, ca;
+        if (cursor==2) { cr = 255; cg = 255; cb = 255; ca = 127; }
+        else           { cr = 255; cg = 255; cb = 0;   ca = 255; }
 
-        RenderDisableState(GL_TEXTURE_2D);
-
-        BeginLines();
-        Vertex(cursor_x,cursor_y);
-        Vertex(cursor_x,cursor_y-cheight);
-        RenderEnd();
+        rVertex20 line[2] = {
+            rVertex20(cursor_x, cursor_y,          0, cr, cg, cb, ca, 0, 0),
+            rVertex20(cursor_x, cursor_y - cheight, 0, cr, cg, cb, ca, 0, 0)
+        };
+        rRenderStateKey state = rRenderStateKey::HUD(0, rBlendMode::Alpha);
+        rRenderQueue::Instance().SubmitLines(rRenderPhase::HUD, state, line, 2);
     }
 #endif
 }
@@ -417,30 +418,21 @@ void rTextField::FlushLine(int len,bool newline){
         {
             if ( sr_alphaBlend && !str.empty() )
             {
-                RenderDisableState(GL_TEXTURE_2D);
+                float bl, bt, br, bb;
+                sr_Font.BBox(str, cheight, tCoord(nextx, realTop-cheight), bl, bb, br, bt);
+                if(bt > realTop) { bt = realTop; }
 
-                RenderDisableState(GL_TEXTURE_2D);
+                uint8_t hr = static_cast<uint8_t>(blendColor_.r_ * 255.0f);
+                uint8_t hg = static_cast<uint8_t>(blendColor_.g_ * 255.0f);
+                uint8_t hb = static_cast<uint8_t>(blendColor_.b_ * 255.0f);
+                uint8_t ha = static_cast<uint8_t>(a * blendColor_.a_ * 255.0f);
 
-                Color( blendColor_.r_, blendColor_.g_, blendColor_.b_, a * blendColor_.a_ );
-
-                float l,t,r,b;
-
-                sr_Font.BBox(str, cheight, tCoord(nextx, realTop-cheight), l, b, r, t);
-
-                if(t > realTop) {
-                    t = realTop;
-                }
-
-                BeginQuads();
-
-                Vertex(l, b);
-
-                Vertex(r, b);
-
-                Vertex(r ,t);
-
-                Vertex(l, t);
-                RenderEnd();
+                rVertex20 h0(bl, bb, 0, hr, hg, hb, ha, 0, 0);
+                rVertex20 h1(br, bb, 0, hr, hg, hb, ha, 0, 0);
+                rVertex20 h2(br, bt, 0, hr, hg, hb, ha, 0, 0);
+                rVertex20 h3(bl, bt, 0, hr, hg, hb, ha, 0, 0);
+                rRenderStateKey hState = rRenderStateKey::HUD(0, rBlendMode::Alpha);
+                rRenderQueue::Instance().SubmitQuad(rRenderPhase::HUD, hState, h0, h1, h2, h3);
             }
             else
             {

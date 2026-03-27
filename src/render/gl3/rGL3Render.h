@@ -38,6 +38,8 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "rBufferManager.h"
 #include <stack>
 #include <vector>
+#include <atomic>
+#include <mutex>
 
 //! Maximum number of lights supported
 static const int GL3_MAX_LIGHTS = 2;
@@ -57,36 +59,30 @@ struct alignas(16) PerFrameUniforms
     float uTexMatrix[16];                    //! mat4: offset 128 (64 bytes)
     float uNormalMatrix[3][4];               //! mat3: offset 192 (48 bytes, stored as 3×vec4)
     float uTime;                             //! float: offset 240
-    float uResolution[2];                    //! vec2: offset 244 (8 bytes)
-    int   uRenderContext;                    //! int: offset 252
-    // Total: 256 bytes aligned
+    float _pad0;                             //! padding: offset 244 (vec2 needs 8-byte alignment)
+    float uResolution[2];                    //! vec2: offset 248 (8 bytes)
+    int   uRenderContext;                    //! int: offset 256
+    int   _pad1[3];                          //! padding: offset 260 (align struct to 272 bytes)
+    // Total: 272 bytes aligned
     // NOTE: Per-batch flags (uUseLighting, uUseTexture, etc.) are NOT in UBO
 };
 
 //! Lighting uniform data (std140 layout)
-//! Contains lighting state that changes less frequently
+//! CRITICAL: This MUST match the shader layout EXACTLY (uber.frag LightingData)
+//! Shader layout: uLightPosition[2], uLightDiffuse[2], uLightSpecular[2], uAmbient, uMaterialDiffuse, uMaterialSpecular, uMaterialShininess, uLight0Enabled, uLight1Enabled
 struct alignas(16) LightingUniforms
 {
-    alignas(16) float uAmbient[4];           //! Ambient light color (RGBA)
-
-    //! Light data (array of 2 lights)
-    struct alignas(16) LightData
-    {
-        alignas(16) float position[4];       //! Light position/direction (xyzw)
-        alignas(16) float diffuse[4];        //! Diffuse color (RGBA)
-        alignas(16) float specular[4];       //! Specular color (RGBA)
-        alignas(4)  int   enabled;           //! Light enabled flag
-        alignas(4)  int   _pad[3];           //! Padding to 16-byte alignment
-    } uLights[2];
-
-    //! Material properties
-    struct alignas(16) MaterialData
-    {
-        alignas(16) float diffuse[4];        //! Material diffuse color (RGBA)
-        alignas(16) float specular[4];       //! Material specular color (RGBA)
-        alignas(4)  float shininess;         //! Material shininess exponent
-        alignas(4)  int   _pad[3];           //! Padding to 16-byte alignment
-    } uMaterial;
+    // LIGHTS FIRST (shader order)
+    alignas(16) float uLightPosition[2][4];  //! offset 0: Light positions (2 vec4s = 32 bytes)
+    alignas(16) float uLightDiffuse[2][4];   //! offset 32: Light diffuse colors (2 vec4s = 32 bytes)
+    alignas(16) float uLightSpecular[2][4];  //! offset 64: Light specular colors (2 vec4s = 32 bytes)
+    alignas(16) float uAmbient[4];           //! offset 96: Ambient light color (vec4 = 16 bytes)
+    alignas(16) float uMaterialDiffuse[4];   //! offset 112: Material diffuse color (vec4 = 16 bytes)
+    alignas(16) float uMaterialSpecular[4];  //! offset 128: Material specular color (vec4 = 16 bytes)
+    alignas(4)  float uMaterialShininess;    //! offset 144: Material shininess (float = 4 bytes)
+    alignas(4)  int   uLight0Enabled;        //! offset 148: Light 0 enabled (bool/int = 4 bytes)
+    alignas(4)  int   uLight1Enabled;        //! offset 152: Light 1 enabled (bool/int = 4 bytes)
+    alignas(4)  int   _pad;                  //! offset 156: Padding to 160 bytes total
 };
 
 //! Render context for shader effects
@@ -122,6 +118,10 @@ public:
     //! Call this before rendering from custom VBOs
     virtual void PrepareForVBODraw() override;
 
+    //! Invalidate shader state cache - call after external shader usage
+    //! Forces uniform re-upload on next draw
+    virtual void InvalidateShaderState() override;
+
     //! Set texture enabled state for VBO rendering
     virtual void SetTextureEnabled(bool enabled) override;
 
@@ -144,6 +144,10 @@ public:
     //! CRITICAL: Call this when shaders are cleared/reloaded or context is lost
     //! to prevent use of dangling pointers
     void InvalidateShaderCache();
+
+    //! Get current texture matrix for batch rendering
+    //! Returns pointer to 16-element column-major matrix array
+    const float* GetTextureMatrix() const { return textureStack_.Get(); }
 
     // ITERATION 9: Context loss detection
     //! Mark context as lost (called from external event handlers)
@@ -360,18 +364,39 @@ private:
     // Render context for shader effects
     rRenderContext renderContext_ = rRenderContext::Unknown;
 
+    // Pre-computed uniform name strings (eliminates snprintf overhead in hotpath)
+    static constexpr const char* LIGHT_UNIFORM_NAMES[] = {
+        "uLights[0].position", "uLights[0].diffuse", "uLights[0].specular", "uLights[0].enabled",
+        "uLights[1].position", "uLights[1].diffuse", "uLights[1].specular", "uLights[1].enabled"
+    };
+
+    static constexpr const char* CLIP_PLANE_NAMES[] = {
+        "uClipPlane0", "uClipPlane0Enabled",
+        "uClipPlane1", "uClipPlane1Enabled",
+        "uClipPlane2", "uClipPlane2Enabled",
+        "uClipPlane3", "uClipPlane3Enabled",
+        "uClipPlane4", "uClipPlane4Enabled",
+        "uClipPlane5", "uClipPlane5Enabled"
+    };
+
     // ITERATION 5: Cache for frequently-updated uniforms
     float lastTime_ = -1.0f;
     int lastWidth_ = -1;
     int lastHeight_ = -1;
     rRenderContext lastContext_ = rRenderContext::Unknown;
 
+    // Cache for per-batch uniform state (avoids redundant SetUniform calls in hotpath)
+    int lastUseLighting_ = -1;
+    int lastUseTexture_ = -1;
+    int lastUseVertexColor_ = -1;
+
     // Arena bounds for shader effects (floor centering)
     float arenaBoundsLow_[2] = {0.0f, 0.0f};
     float arenaBoundsHigh_[2] = {0.0f, 0.0f};
 
-    // Shader management
-    bool shadersLoaded_;
+    // Shader management (thread-safe)
+    std::atomic<bool> shadersLoaded_;
+    std::once_flag shadersLoadFlag_;  // Thread-safe one-time init
 
     // ITERATION 9: Context loss detection
     bool contextLost_ = false;
@@ -414,11 +439,12 @@ private:
     // Track last shader used to detect shader changes (which require full uniform upload)
     rShader* lastShader_ = nullptr;
 
-    // ITERATION 14: Uniform Buffer Objects for optimized uniform uploads
-    unsigned int perFrameUBO_ = 0;      //! UBO for per-frame uniforms
-    unsigned int lightingUBO_ = 0;      //! UBO for lighting uniforms
-    bool ubosDirty_ = true;             //! Track if UBOs need upload
-    bool useUBOs_ = false;              //! Enable/disable UBO usage (fallback to individual uniforms)
+    // ITERATION 14: Uniform Buffer Objects for optimized uniform uploads (thread-safe)
+    std::atomic<unsigned int> perFrameUBO_{0};  //! UBO for per-frame uniforms
+    std::atomic<unsigned int> lightingUBO_{0};  //! UBO for lighting uniforms
+    std::once_flag uboInitFlag_;                //! Thread-safe one-time UBO init
+    bool ubosDirty_ = true;                     //! Track if UBOs need upload
+    bool useUBOs_ = false;                      //! Enable/disable UBO usage (fallback to individual uniforms)
 
     //! Update UBOs with current state
     void UpdateUBOs();

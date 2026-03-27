@@ -62,8 +62,10 @@ gl3Renderer::gl3Renderer()
     , alphaTestEnabled_(false)
     , alphaRef_(0.0f)
     , alphaFunc_(GL_ALWAYS)
-    , shadersLoaded_(false)
 {
+    // Initialize atomics (C++11 atomic initialization)
+    shadersLoaded_.store(false, std::memory_order_relaxed);
+
     // Initialize color to white
     currentColor_[0] = 1.0f;
     currentColor_[1] = 1.0f;
@@ -79,16 +81,17 @@ gl3Renderer::gl3Renderer()
 gl3Renderer::~gl3Renderer()
 {
     #ifndef DEDICATED
-    // ITERATION 14: Clean up UBOs
-    if (perFrameUBO_ != 0)
+    // ITERATION 14: Clean up UBOs (thread-safe atomic exchange)
+    unsigned int perFrame = perFrameUBO_.exchange(0, std::memory_order_acq_rel);
+    unsigned int lighting = lightingUBO_.exchange(0, std::memory_order_acq_rel);
+
+    if (perFrame != 0)
     {
-        glDeleteBuffers(1, &perFrameUBO_);
-        perFrameUBO_ = 0;
+        glDeleteBuffers(1, &perFrame);
     }
-    if (lightingUBO_ != 0)
+    if (lighting != 0)
     {
-        glDeleteBuffers(1, &lightingUBO_);
-        lightingUBO_ = 0;
+        glDeleteBuffers(1, &lighting);
     }
     #endif
 }
@@ -161,24 +164,31 @@ void gl3Renderer::UpdateUBOs()
     glBindBuffer(GL_UNIFORM_BUFFER, perFrameUBO_);
     glBufferSubData(GL_UNIFORM_BUFFER, 0, sizeof(PerFrameUniforms), &perFrame);
 
-    // Fill LightingUniforms structure
+    // Fill LightingUniforms structure (MUST match shader layout exactly!)
     LightingUniforms lighting;
+
+    // Lights (position, diffuse, specular arrays)
+    for (int i = 0; i < GL3_MAX_LIGHTS; i++)
+    {
+        memcpy(lighting.uLightPosition[i], lights_[i].position, 4 * sizeof(float));
+        memcpy(lighting.uLightDiffuse[i], lights_[i].diffuse, 4 * sizeof(float));
+        memcpy(lighting.uLightSpecular[i], lights_[i].specular, 4 * sizeof(float));
+    }
+
+    // Ambient light
     lighting.uAmbient[0] = 0.2f;
     lighting.uAmbient[1] = 0.2f;
     lighting.uAmbient[2] = 0.2f;
     lighting.uAmbient[3] = 1.0f;
 
-    for (int i = 0; i < GL3_MAX_LIGHTS; i++)
-    {
-        memcpy(lighting.uLights[i].position, lights_[i].position, 4 * sizeof(float));
-        memcpy(lighting.uLights[i].diffuse, lights_[i].diffuse, 4 * sizeof(float));
-        memcpy(lighting.uLights[i].specular, lights_[i].specular, 4 * sizeof(float));
-        lighting.uLights[i].enabled = lights_[i].enabled ? 1 : 0;
-    }
+    // Material
+    memcpy(lighting.uMaterialDiffuse, material_.diffuse, 4 * sizeof(float));
+    memcpy(lighting.uMaterialSpecular, material_.specular, 4 * sizeof(float));
+    lighting.uMaterialShininess = material_.shininess;
 
-    memcpy(lighting.uMaterial.diffuse, material_.diffuse, 4 * sizeof(float));
-    memcpy(lighting.uMaterial.specular, material_.specular, 4 * sizeof(float));
-    lighting.uMaterial.shininess = material_.shininess;
+    // Light enabled flags
+    lighting.uLight0Enabled = lights_[0].enabled ? 1 : 0;
+    lighting.uLight1Enabled = lights_[1].enabled ? 1 : 0;
 
     // Upload LightingUniforms
     if (lightingUBO_ == 0)
@@ -202,80 +212,75 @@ void gl3Renderer::PrepareForDraw()
         return;
     }
 
-    // Lazy load shaders on first draw when GL context is ready
-    if (!shadersLoaded_)
-    {
+    // Lazy load shaders on first draw when GL context is ready (thread-safe)
+    std::call_once(shadersLoadFlag_, []() {
         rShaderManager::Instance().LoadAll();
-        shadersLoaded_ = true;
-    }
+    });
+    shadersLoaded_.store(true, std::memory_order_release);
 
     #ifndef DEDICATED
-    // ITERATION 14: Lazy create UBOs on first draw when GL context is ready
+    // ITERATION 14: Lazy create UBOs on first draw when GL context is ready (thread-safe)
     // (moved from Init() to avoid calling GL functions before context initialization)
-    if (useUBOs_ && perFrameUBO_ == 0)
+    if (useUBOs_ && perFrameUBO_.load(std::memory_order_acquire) == 0)
     {
-        glGenBuffers(1, &perFrameUBO_);
-        if (perFrameUBO_ == 0)
-        {
-            tERR_WARN("Failed to create PerFrame UBO - disabling UBOs entirely");
-            useUBOs_ = false;
-            // Mark uniforms dirty to force fallback path to upload
-            MarkUniformsDirty(DIRTY_ALL);
-        }
-        else
-        {
-            glBindBuffer(GL_UNIFORM_BUFFER, perFrameUBO_);
+        // Thread-safe one-time UBO initialization
+        auto initUBOs = [this]() {
+            GLuint perFrame = 0, lighting = 0;
+
+            // Create PerFrame UBO
+            glGenBuffers(1, &perFrame);
+            if (perFrame == 0)
+            {
+                tERR_WARN("Failed to create PerFrame UBO - disabling UBOs entirely");
+                useUBOs_ = false;
+                MarkUniformsDirty(DIRTY_ALL);
+                return;
+            }
+
+            glBindBuffer(GL_UNIFORM_BUFFER, perFrame);
             glBufferData(GL_UNIFORM_BUFFER, sizeof(PerFrameUniforms), nullptr, GL_DYNAMIC_DRAW);
-            glBindBufferBase(GL_UNIFORM_BUFFER, 0, perFrameUBO_);  // Binding point 0
+            glBindBufferBase(GL_UNIFORM_BUFFER, 0, perFrame);  // Binding point 0
 
             GLenum err = glGetError();
             if (err != GL_NO_ERROR)
             {
                 tERR_WARN("GL error during PerFrame UBO creation: 0x" << std::hex << err << " - disabling UBOs entirely");
-                glDeleteBuffers(1, &perFrameUBO_);
-                perFrameUBO_ = 0;
+                glDeleteBuffers(1, &perFrame);
                 useUBOs_ = false;
-                // Mark uniforms dirty to force fallback path to upload
                 MarkUniformsDirty(DIRTY_ALL);
+                return;
             }
-        }
-    }
 
-    if (useUBOs_ && lightingUBO_ == 0)
-    {
-        glGenBuffers(1, &lightingUBO_);
-        if (lightingUBO_ == 0)
-        {
-            tERR_WARN("Failed to create Lighting UBO - disabling UBOs entirely");
-            // Clean up PerFrame UBO if it was created
-            if (perFrameUBO_ != 0)
+            // Create Lighting UBO
+            glGenBuffers(1, &lighting);
+            if (lighting == 0)
             {
-                glDeleteBuffers(1, &perFrameUBO_);
-                perFrameUBO_ = 0;
+                tERR_WARN("Failed to create Lighting UBO - disabling UBOs entirely");
+                glDeleteBuffers(1, &perFrame);
+                useUBOs_ = false;
+                return;
             }
-            useUBOs_ = false;
-        }
-        else
-        {
-            glBindBuffer(GL_UNIFORM_BUFFER, lightingUBO_);
-            glBufferData(GL_UNIFORM_BUFFER, sizeof(LightingUniforms), nullptr, GL_DYNAMIC_DRAW);
-            glBindBufferBase(GL_UNIFORM_BUFFER, 1, lightingUBO_);  // Binding point 1
 
-            GLenum err = glGetError();
+            glBindBuffer(GL_UNIFORM_BUFFER, lighting);
+            glBufferData(GL_UNIFORM_BUFFER, sizeof(LightingUniforms), nullptr, GL_DYNAMIC_DRAW);
+            glBindBufferBase(GL_UNIFORM_BUFFER, 1, lighting);  // Binding point 1
+
+            err = glGetError();
             if (err != GL_NO_ERROR)
             {
                 tERR_WARN("GL error during Lighting UBO creation: 0x" << std::hex << err << " - disabling UBOs entirely");
-                glDeleteBuffers(1, &lightingUBO_);
-                lightingUBO_ = 0;
-                // Clean up PerFrame UBO if it was created
-                if (perFrameUBO_ != 0)
-                {
-                    glDeleteBuffers(1, &perFrameUBO_);
-                    perFrameUBO_ = 0;
-                }
+                glDeleteBuffers(1, &perFrame);
+                glDeleteBuffers(1, &lighting);
                 useUBOs_ = false;
+                return;
             }
-        }
+
+            // Store atomically (release semantics ensure all GL calls complete before visible)
+            perFrameUBO_.store(perFrame, std::memory_order_release);
+            lightingUBO_.store(lighting, std::memory_order_release);
+        };
+
+        std::call_once(uboInitFlag_, initUBOs);
     }
     #endif
 
@@ -307,13 +312,33 @@ void gl3Renderer::PrepareForDraw()
         MarkUniformsDirty(DIRTY_ALL);
         ubosDirty_ = true;  // ITERATION 14: Mark UBOs dirty on shader change
         lastShader_ = shader;
+
+        // Invalidate per-batch uniform cache on shader change
+        lastUseLighting_ = -1;
+        lastUseTexture_ = -1;
+        lastUseVertexColor_ = -1;
     }
 
-    // Always set per-batch feature flag uniforms (NOT in UBO - change per draw call)
+    // Set per-batch feature flag uniforms with caching (NOT in UBO - change per draw call)
     // These control which code paths are active in the shader
-    shader->SetUniform("uUseLighting", lightingEnabled_ ? 1 : 0);
-    shader->SetUniform("uUseTexture", textureEnabled_ ? 1 : 0);
-    shader->SetUniform("uUseVertexColor", 1);  // Always use vertex color in immediate mode
+    int useLighting = lightingEnabled_ ? 1 : 0;
+    int useTexture = textureEnabled_ ? 1 : 0;
+
+    if (useLighting != lastUseLighting_)
+    {
+        shader->SetUniform("uUseLighting", useLighting);
+        lastUseLighting_ = useLighting;
+    }
+    if (useTexture != lastUseTexture_)
+    {
+        shader->SetUniform("uUseTexture", useTexture);
+        lastUseTexture_ = useTexture;
+    }
+    if (lastUseVertexColor_ != 1)
+    {
+        shader->SetUniform("uUseVertexColor", 1);  // Always use vertex color in immediate mode
+        lastUseVertexColor_ = 1;
+    }
 
     // ITERATION 14: Upload uniforms via UBOs (50-80% reduction in uniform overhead)
     if (useUBOs_)
@@ -435,23 +460,22 @@ void gl3Renderer::PrepareForDraw()
         // Ambient light (hardcoded for now, could be made configurable)
         shader->SetUniform("uAmbient", 0.2f, 0.2f, 0.2f, 1.0f);
 
-        // Lights
+        // Lights (use pre-computed uniform names - eliminates snprintf overhead)
         if (IsUniformDirty(DIRTY_LIGHTS))
         {
             for (int i = 0; i < GL3_MAX_LIGHTS; i++)
             {
-                char name[64];
-                snprintf(name, sizeof(name), "uLights[%d].position", i);
-                shader->SetUniform(name, lights_[i].position[0], lights_[i].position[1],
-                                   lights_[i].position[2], lights_[i].position[3]);
-                snprintf(name, sizeof(name), "uLights[%d].diffuse", i);
-                shader->SetUniform(name, lights_[i].diffuse[0], lights_[i].diffuse[1],
-                                   lights_[i].diffuse[2], lights_[i].diffuse[3]);
-                snprintf(name, sizeof(name), "uLights[%d].specular", i);
-                shader->SetUniform(name, lights_[i].specular[0], lights_[i].specular[1],
-                                   lights_[i].specular[2], lights_[i].specular[3]);
-                snprintf(name, sizeof(name), "uLights[%d].enabled", i);
-                shader->SetUniform(name, lights_[i].enabled ? 1 : 0);
+                int base = i * 4;  // Each light has 4 uniforms
+                shader->SetUniform(LIGHT_UNIFORM_NAMES[base + 0],
+                                  lights_[i].position[0], lights_[i].position[1],
+                                  lights_[i].position[2], lights_[i].position[3]);
+                shader->SetUniform(LIGHT_UNIFORM_NAMES[base + 1],
+                                  lights_[i].diffuse[0], lights_[i].diffuse[1],
+                                  lights_[i].diffuse[2], lights_[i].diffuse[3]);
+                shader->SetUniform(LIGHT_UNIFORM_NAMES[base + 2],
+                                  lights_[i].specular[0], lights_[i].specular[1],
+                                  lights_[i].specular[2], lights_[i].specular[3]);
+                shader->SetUniform(LIGHT_UNIFORM_NAMES[base + 3], lights_[i].enabled ? 1 : 0);
             }
             ClearUniformDirty(DIRTY_LIGHTS);
         }
@@ -476,6 +500,12 @@ void gl3Renderer::PrepareForVBODraw()
 
     // Prepare shader and uniforms for VBO drawing
     PrepareForDraw();
+}
+
+void gl3Renderer::InvalidateShaderState()
+{
+    // Delegate to the full shader cache invalidation
+    InvalidateShaderCache();
 }
 
 void gl3Renderer::SetTextureEnabled(bool enabled)
@@ -508,10 +538,14 @@ void gl3Renderer::InvalidateShaderCache()
     // - Shaders are cleared (rShaderManager::Clear())
     // - Context is lost (mobile platforms, focus loss)
     // - Shaders are reloaded
-    lastShader_ = nullptr;
-    shadersLoaded_ = false;
+    // - External rendering (fonts) bypasses normal state tracking
 
-    // Mark all uniforms dirty so they get re-uploaded when shaders reload
+    // DON'T reset lastShader or shadersLoaded - shaders are still valid
+    // Only reset when shaders are actually cleared/reloaded
+    // lastShader_ = nullptr;
+    // shadersLoaded_ = false;
+
+    // Mark all uniforms dirty so they get re-uploaded
     MarkUniformsDirty(DIRTY_ALL);
 
     // ITERATION 5: Invalidate uniform cache to force re-upload
@@ -519,6 +553,16 @@ void gl3Renderer::InvalidateShaderCache()
     lastWidth_ = -1;
     lastHeight_ = -1;
     lastContext_ = rRenderContext::Unknown;
+
+    // CRITICAL: Also invalidate per-batch uniform caches
+    // The bucket renderer (rRenderBucket) and font renderer set these uniforms
+    // directly via shader->SetUniform() AFTER PrepareForDraw(), bypassing the cache.
+    // Without invalidating these, immediate mode rendering after bucket
+    // rendering may skip setting uniforms because the cached value appears
+    // unchanged, but the actual GPU uniform was changed by the bucket.
+    lastUseLighting_ = -1;
+    lastUseTexture_ = -1;
+    lastUseVertexColor_ = -1;
 }
 
 // ITERATION 9: Context loss detection and recovery
@@ -548,23 +592,48 @@ void gl3Renderer::OnContextLost()
 {
     con << "Handling GL context loss...\n";
 
+    #ifndef DEDICATED
+    // CRITICAL: Clean up UBOs before context loss (thread-safe atomic exchange)
+    unsigned int perFrame = perFrameUBO_.exchange(0, std::memory_order_acq_rel);
+    unsigned int lighting = lightingUBO_.exchange(0, std::memory_order_acq_rel);
+
+    if (perFrame != 0)
+    {
+        glDeleteBuffers(1, &perFrame);
+    }
+    if (lighting != 0)
+    {
+        glDeleteBuffers(1, &lighting);
+    }
+
+    // Reset init flags to allow recreation after context restore
+    // IMPORTANT: std::once_flag cannot be reset via assignment (deleted operator)
+    // Use placement new to reconstruct in place
+    new (&uboInitFlag_) std::once_flag();
+    new (&shadersLoadFlag_) std::once_flag();
+    #endif
+
     // 1. Invalidate shader cache (prevents dangling shader pointers)
     InvalidateShaderCache();
 
     // 2. Invalidate buffer manager context
     rBufferManager::Instance().InvalidateContext();
 
-    // 3. Invalidate render state caches
+    // 3. Clear all pending deferred deletions (context will be lost)
+    // GPU resources are freed by driver on context loss, so delete immediately
+    rResourceDeferredDelete::Instance().Clear();
+
+    // 4. Invalidate render state caches
     rRenderState::Get().Invalidate();
     rRenderStateCache::Instance().Invalidate();
 
-    // 4. Release render queue GPU resources
+    // 5. Release render queue GPU resources
     rRenderQueue::Instance().ReleaseGPU();
 
-    // 5. Mark context as lost
+    // 6. Mark context as lost
     contextLost_ = true;
 
-    con << "Context loss handling complete.\n";
+    con << "Context loss handling complete - UBOs cleaned up, init flags reset.\n";
 }
 
 void gl3Renderer::OnContextRestored()
@@ -1112,6 +1181,8 @@ void gl3Renderer::Light(int light, int pname, const REAL* params)
 
     // Issue 4: Mark lights dirty for uniform caching
     MarkUniformsDirty(DIRTY_LIGHTS);
+    // BUGFIX: When using UBOs, also mark UBOs dirty so UpdateUBOs() uploads new lights
+    ubosDirty_ = true;
 }
 
 void gl3Renderer::Material(int face, int pname, const REAL* params)
@@ -1137,6 +1208,8 @@ void gl3Renderer::Material(int face, int pname, const REAL* params)
 
     // Issue 4: Mark material dirty for uniform caching
     MarkUniformsDirty(DIRTY_MATERIAL);
+    // BUGFIX: When using UBOs, also mark UBOs dirty so UpdateUBOs() uploads new material
+    ubosDirty_ = true;
 }
 
 void gl3Renderer::ShadeModel(int mode)
@@ -1578,15 +1651,13 @@ void gl3Renderer::SetClipPlaneUniforms(rShader* shader)
         }
     }
 
-    // Issue 11: Buffer size is adequate for "uClipPlane%dEnabled" pattern (max ~20 chars)
+    // Use pre-computed uniform names (eliminates snprintf overhead - 12 calls per frame)
     for (int i = 0; i < GL3_MAX_CLIP_PLANES; i++)
     {
-        char name[64];
-        snprintf(name, sizeof(name), "uClipPlane%d", i);
-        shader->SetUniform(name, clipPlanes_[i].equation[0], clipPlanes_[i].equation[1],
-                           clipPlanes_[i].equation[2], clipPlanes_[i].equation[3]);
-        snprintf(name, sizeof(name), "uClipPlane%dEnabled", i);
-        shader->SetUniform(name, clipPlanes_[i].enabled ? 1 : 0);
+        shader->SetUniform(CLIP_PLANE_NAMES[i * 2],
+                          clipPlanes_[i].equation[0], clipPlanes_[i].equation[1],
+                          clipPlanes_[i].equation[2], clipPlanes_[i].equation[3]);
+        shader->SetUniform(CLIP_PLANE_NAMES[i * 2 + 1], clipPlanes_[i].enabled ? 1 : 0);
 
         // Issue 12: If no planes are enabled and we've set them all to disabled, we're done
         // (Can't early exit mid-loop since shaders need all uniforms set, but this comment
@@ -1607,16 +1678,19 @@ void gl3Renderer::SetCapabilityState(int capability, bool enabled)
         lightingEnabled_ = enabled;
         // Issue 4: Lighting toggle affects which shader is used
         MarkUniformsDirty(DIRTY_LIGHTS);
+        ubosDirty_ = true;  // BUGFIX: UBOs need updating when lighting changes
     }
     else if (capability == GL_LIGHT0)
     {
         lights_[0].enabled = enabled;
         MarkUniformsDirty(DIRTY_LIGHTS);
+        ubosDirty_ = true;  // BUGFIX: UBOs need updating when lights change
     }
     else if (capability == GL_LIGHT1)
     {
         lights_[1].enabled = enabled;
         MarkUniformsDirty(DIRTY_LIGHTS);
+        ubosDirty_ = true;  // BUGFIX: UBOs need updating when lights change
     }
     else if (capability == GL_ALPHA_TEST)
     {

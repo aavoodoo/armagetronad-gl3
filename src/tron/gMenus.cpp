@@ -36,6 +36,8 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "eTimer.h"
 #include "eFloor.h"
 #include "rRender.h"
+#include "rVertex.h"
+#include "rRenderQueue.h"
 #include "rModel.h"
 #include "gGame.h"
 #include "gCycle.h"
@@ -1089,13 +1091,17 @@ public:
         REAL b = rgb[2]/15.0;
         se_MakeColorValid(r, g, b, 1.0f);
         RenderEnd();
-        Color(r, g, b);
-        BeginQuads();
-        Vertex(.8, -.8);
-        Vertex(.98, -.8);
-        Vertex(.98, -.98);
-        Vertex(.8, -.98);
-        RenderEnd();
+        {
+            uint8_t cr = static_cast<uint8_t>(r * 255.0f);
+            uint8_t cg = static_cast<uint8_t>(g * 255.0f);
+            uint8_t cb = static_cast<uint8_t>(b * 255.0f);
+            rVertex20 q0(.8f,  -.8f,  0, cr, cg, cb, 255, 0, 0);
+            rVertex20 q1(.98f, -.8f,  0, cr, cg, cb, 255, 0, 0);
+            rVertex20 q2(.98f, -.98f, 0, cr, cg, cb, 255, 0, 0);
+            rVertex20 q3(.8f,  -.98f, 0, cr, cg, cb, 255, 0, 0);
+            rRenderStateKey state = rRenderStateKey::HUD(0, rBlendMode::Opaque);
+            rRenderQueue::Instance().SubmitQuad(rRenderPhase::HUD, state, q0, q1, q2, q3);
+        }
 #endif
     }
 

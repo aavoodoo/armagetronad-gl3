@@ -159,7 +159,8 @@ void gSpark::Kill(){createTime=lastTime-100000;}
 
 #ifndef DEDICATED
 void gSpark::Render(const eCamera *cam){
-    // Set render context for effects
+    // Set render context for effects (save/restore to avoid leaking state)
+    rRenderContext prevCtx = sr_GetRenderContext();
     sr_SetRenderContext(rRenderContext::Game3D_Effects);
 
 #ifndef USEPARTICLES
@@ -224,77 +225,11 @@ void gSpark::Render(const eCamera *cam){
             lastX[i] = x[i];
         }
         rEndSparkBatch();
+        sr_SetRenderContext(prevCtx);
         return;
     }
-
-    // Legacy immediate mode rendering path
-    // Ensure blending is enabled for spark alpha
-    RenderEnableState(rCapability::Blend);
-    RenderBlendFunc(rBlendFactor::SrcAlpha, rBlendFactor::One);
-
-    //glMatrixMode(GL_MODELVIEW);
-    //glPushMatrix();
-    //glLoadIdentity();
-
-    //glDisable(GL_TEXTURE);
-    RenderDisableState(rCapability::Texture2D);
-
-    // Disable depth test and writing for transparent spark effect
-    RenderDisableState(rCapability::DepthTest);
-    RenderDepthMask(false);
-
-    BeginLines();
-    for (int i=SPARKS-1;i>=0;i--){
-    #undef rmax
-    #undef gmax
-    #define rmax 1.2
-    #define gmax 1.1
-        REAL ago=.2;
-        if (ago>se_GameTime()-lastBreak[i])
-            ago=se_GameTime()-  lastBreak[i];
-
-        REAL a=heat[i]+1.5;
-        if (a>1) a=1;
-        if (a<0) a=0;
-
-        if(!white_sparks) {
-            if(i%2)
-                Color(sparkowncolor_r,sparkowncolor_g,sparkowncolor_b,a);
-            else
-                Color(sparkenemycolor_r,sparkenemycolor_g,sparkenemycolor_b,a);
-        }
-        else {
-            REAL r=heat[i]+1;
-            if (r>rmax) r=rmax;
-            if (r>1) r=2-r;
-            if (r<0) r=0;
-            REAL g=heat[i]+.5;
-            if (g>gmax) g=gmax;
-            if (g>1) g=2-g;
-            if (g<0) g=0;
-            REAL b=heat[i];
-            if (b>1) b=1;
-            if (b<0) b=0;
-
-            Color(r,g,b,a);
-        }
-
-        x[i].RenderVertex();
-        preLastX[i]=x[i];
-        preLastX[i]+=xDot[i]*(-ago*.8);
-
-        preLastX[i].RenderVertex();
-        preLastX[i]=lastX[i];
-        lastX[i]=x[i];
-    }
-    RenderEnd();
-
-    // Restore depth test and writing
-    RenderEnableState(rCapability::DepthTest);
-    RenderDepthMask(true);
-
-    RenderBlendFunc(rBlendFactor::SrcAlpha, rBlendFactor::OneMinusSrcAlpha);
-    //glPopMatrix();
+    // Fallthrough path (immediate mode removed): restore context
+    sr_SetRenderContext(prevCtx);
 #else
     pCurrentGroup(particle_handle);
     int cnt = (int)pGetGroupCount();

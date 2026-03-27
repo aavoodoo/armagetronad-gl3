@@ -30,18 +30,42 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #ifndef DEDICATED
 #include "rGL.h"
 #include "rRenderStateCache.h"  // ITERATION 14: State cache consolidation
+#include "rRenderState.h"        // For state invalidation
+#include "rRender.h"              // For rRenderer
+#include "rScreen.h"              // For sr_screenWidth/Height
 #endif
 
 #include <algorithm>
 #include <cstring>
 
 //=============================================================================
+// Utility: viewport remapping
+//=============================================================================
+
+void rRemapVerticesToFullscreen(rVertex20* verts, size_t count)
+{
+#ifndef DEDICATED
+    GLint vp[4];
+    glGetIntegerv(GL_VIEWPORT, vp);
+    float fx = float(vp[0]) / sr_screenWidth;
+    float fy = float(vp[1]) / sr_screenHeight;
+    float fw = float(vp[2]) / sr_screenWidth;
+    float fh = float(vp[3]) / sr_screenHeight;
+    for (size_t i = 0; i < count; ++i)
+    {
+        verts[i].position[0] = (fx + (verts[i].position[0] + 1.0f) * 0.5f * fw) * 2.0f - 1.0f;
+        verts[i].position[1] = (fy + (verts[i].position[1] + 1.0f) * 0.5f * fh) * 2.0f - 1.0f;
+    }
+#endif
+}
+
+//=============================================================================
 // Phase configuration
 //=============================================================================
 
 static const rPhaseConfig s_phaseConfigs[] = {
-    // Sky: no depth, background
-    {false, false, false, false, "Sky"},
+    // Sky: no depth, blend enabled (floor needs alpha blend for mirror compositing)
+    {false, false, true, false, "Sky"},
     // OpaqueStatic: depth on, write on
     {true, true, false, true, "OpaqueStatic"},
     // OpaqueDynamic: depth on, write on
@@ -188,10 +212,30 @@ void rRenderQueue::ApplyPhaseState(rRenderPhase phase)
     // Blending
     cache.SetBlend(config.blend);
 
+    // Disable face culling for batch rendering (floor needs both sides visible)
+    // Immediate mode rendering doesn't use culling for these phases
+    if (phase == rRenderPhase::OpaqueStatic || phase == rRenderPhase::Sky)
+    {
+        cache.SetCullFace(false);
+    }
+
     // Clear depth if needed (no caching for glClear)
     if (config.clearDepth)
     {
         glClear(GL_DEPTH_BUFFER_BIT);
+    }
+
+    // HUD phase always uses fullscreen viewport and identity matrices (NDC -1..1).
+    // During gameplay, glViewport is set to the camera's sub-region by rViewport::Select().
+    // Per-frame tasks (console, cockpit) render to the full screen, so we must
+    // reset the viewport and matrices before executing HUD geometry.
+    if (phase == rRenderPhase::HUD)
+    {
+        glViewport(0, 0, sr_screenWidth, sr_screenHeight);
+        ModelMatrix();
+        IdentityMatrix();
+        ProjMatrix();
+        IdentityMatrix();
     }
 
     currentPhase_ = phase;
@@ -213,11 +257,17 @@ void rRenderQueue::ApplyRenderState(const rRenderStateKey& state)
     // Texture
     if (state.flags & rRenderStateKey::UseTexture)
     {
+        // CRITICAL: Must activate texture unit 0 BEFORE binding
+        // Otherwise texture may be bound to wrong unit
+        glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(state.textureId));
+        sr_SetTextureEnabled(true);  // Tell shader to sample texture
     }
     else
     {
+        glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, 0);
+        sr_SetTextureEnabled(false);
     }
 
     // Blend function based on blend mode (use state cache)
@@ -231,6 +281,9 @@ void rRenderQueue::ApplyRenderState(const rRenderStateKey& state)
         break;
     case rBlendMode::Additive:
         cache.SetBlendFunc(GL_SRC_ALPHA, GL_ONE);
+        // GL_LEQUAL allows additive overdraw at the same depth as the base pass.
+        // Only effective when the phase has depth test enabled (e.g. OpaqueStatic).
+        cache.SetDepthFunc(GL_LEQUAL);
         break;
     case rBlendMode::Multiply:
         cache.SetBlendFunc(GL_DST_COLOR, GL_ZERO);
@@ -251,23 +304,22 @@ void rRenderQueue::ExecutePhase(rRenderPhase phase)
 #ifndef DEDICATED
     auto& phaseData = phases_[static_cast<size_t>(phase)];
 
-    // Build sorted bucket list if needed
-    if (phaseData.sortedBuckets.empty())
+    // ALWAYS rebuild sorted bucket list - ExecutePhase may be called multiple times per frame
+    // (e.g., menu background floor, then logo, each calling ExecutePhase separately)
+    phaseData.sortedBuckets.clear();
+    for (auto& pair : phaseData.buckets)
     {
-        for (auto& pair : phaseData.buckets)
+        if (!pair.second->IsEmpty())
         {
-            if (!pair.second->IsEmpty())
-            {
-                phaseData.sortedBuckets.push_back(pair.second.get());
-            }
+            phaseData.sortedBuckets.push_back(pair.second.get());
         }
-
-        // Sort by state key (opaque first, then by texture)
-        std::sort(phaseData.sortedBuckets.begin(), phaseData.sortedBuckets.end(),
-                  [](const rRenderBucket* a, const rRenderBucket* b) {
-                      return a->GetState() < b->GetState();
-                  });
     }
+
+    // Sort by state key (opaque first, then by texture)
+    std::sort(phaseData.sortedBuckets.begin(), phaseData.sortedBuckets.end(),
+              [](const rRenderBucket* a, const rRenderBucket* b) {
+                  return a->GetState() < b->GetState();
+              });
 
     if (phaseData.sortedBuckets.empty())
     {
@@ -280,13 +332,13 @@ void rRenderQueue::ExecutePhase(rRenderPhase phase)
     // Render all buckets
     for (rRenderBucket* bucket : phaseData.sortedBuckets)
     {
-        // Apply render state
+        // Apply render state (textures, blending)
         ApplyRenderState(bucket->GetState());
 
         // Upload geometry
         bucket->Upload();
 
-        // Render triangles
+        // Render triangles (sr_PrepareForVBODraw called inside)
         if (bucket->GetTriangleVertexCount() > 0)
         {
             bucket->RenderTriangles();
@@ -295,7 +347,7 @@ void rRenderQueue::ExecutePhase(rRenderPhase phase)
             frameStats_.totalVertices += bucket->GetTriangleVertexCount();
         }
 
-        // Render lines
+        // Render lines (sr_PrepareForVBODraw called inside)
         if (bucket->GetLineVertexCount() > 0)
         {
             bucket->RenderLines();
@@ -303,9 +355,35 @@ void rRenderQueue::ExecutePhase(rRenderPhase phase)
             frameStats_.totalLines += bucket->GetLineCount();
             frameStats_.totalVertices += bucket->GetLineVertexCount();
         }
+
+        // Clear bucket after rendering to prevent re-rendering on next ExecutePhase call
+        bucket->Clear();
     }
 
     frameStats_.totalBuckets += phaseData.sortedBuckets.size();
+
+    // Restore state after phase rendering (match original zone rendering cleanup)
+    rRenderStateCache& cache = rRenderStateCache::Instance();
+
+    // Restore depth write to true (zones disable it for transparency)
+    cache.SetDepthWrite(true);
+
+    // Restore depth func to standard (additive blend sets GL_LEQUAL)
+    cache.SetDepthFunc(GL_LESS);
+
+    // Restore blend func to standard alpha blending (zones may use additive)
+    cache.SetBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
+    // Invalidate render state cache after rendering (like walls do)
+    rRenderState::Get().Invalidate();
+
+    // CRITICAL: Invalidate shader uniform cache after bucket rendering
+    // The bucket renderer sets uniforms (uUseTexture, uUseLighting, uUseVertexColor)
+    // directly via shader->SetUniform() AFTER PrepareForDraw(), which bypasses the
+    // gl3Renderer's uniform cache. Without this invalidation, subsequent immediate
+    // mode rendering may skip setting uniforms.
+    // NOTE: This does NOT reset lastShader_ or shadersLoaded_, only the per-batch caches
+    sr_InvalidateShaderState();
 #endif
 }
 

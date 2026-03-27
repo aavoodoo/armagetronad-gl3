@@ -300,6 +300,9 @@ void rTextureAtlas<Pixel, Packer>::createTexture()
                  GL_UNSIGNED_BYTE, data_.data());
 
     setupTextureParams();
+
+    // Flush to ensure texture data is committed to GPU before use
+    glFlush();
 #endif
 }
 
@@ -402,6 +405,8 @@ void rTextureAtlas<Pixel, Packer>::upload(int x, int y, int w, int h, const Pixe
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
     glTexSubImage2D(GL_TEXTURE_2D, 0, x, y, w, h,
                     traits::format, GL_UNSIGNED_BYTE, pixelData);
+    // Flush to ensure glyph data is committed to GPU
+    glFlush();
 #endif
 }
 

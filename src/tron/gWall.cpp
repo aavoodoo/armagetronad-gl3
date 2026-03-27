@@ -39,6 +39,8 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "gGame.h"
 #include "rScreen.h"
 #include "rRender.h"
+#include "rVertex.h"
+#include "rRenderQueue.h"
 #include "rGL3Render.h"
 #include "eCamera.h"
 #include "tConfiguration.h"
@@ -176,9 +178,14 @@ extern REAL se_lowerSkyHeight,se_upperSkyHeight;
 #ifndef DEDICATED
 
 
+// Accumulates a rim wall quad into the appropriate texture bucket.
+// wallQuads[0..3] are for moviepack textures, wallQuads[4] is for the default texture.
 static void gWallRim_helper(eCoord p1,eCoord p2,REAL tBeg,REAL tEnd,REAL h,
-                            REAL Z_SCALE,bool sw){
+                            REAL Z_SCALE,bool sw,
+                            uint8_t r, uint8_t g, uint8_t b,
+                            std::vector<rVertex20> wallQuads[5], int &texBucket){
 
+    int bucket = 4; // default texture
     if (sg_MoviePack()){
         int t=int(floor((tBeg+tEnd)/2));
         tBeg-=t;
@@ -186,7 +193,7 @@ static void gWallRim_helper(eCoord p1,eCoord p2,REAL tBeg,REAL tEnd,REAL h,
         t=t%4;
         while (t<0)
             t+=4;
-        gWallRim_mp[t]->Select();
+        bucket = t;
     }
 
     if (sw){
@@ -194,25 +201,27 @@ static void gWallRim_helper(eCoord p1,eCoord p2,REAL tBeg,REAL tEnd,REAL h,
         Swap(tBeg,tEnd);
     }
 
-
     if (h>se_lowerSkyHeight){
         if (sr_upperSky && !sg_MoviePack() && h>se_upperSkyHeight) h=se_upperSkyHeight;
         else if (sr_lowerSky || sg_MoviePack()) h=se_lowerSkyHeight;
     }
 
-    BeginQuads();
+    float hfrac = 1.0f - static_cast<float>(h/Z_SCALE);
 
-    TexVertex(p1.x, p1.y, 0,
-              tBeg      , 1);
+    // Quad as 2 triangles
+    rVertex20 v0(p1.x, p1.y, 0, r, g, b, 255, tBeg, 1.0f);
+    rVertex20 v1(p1.x, p1.y, h, r, g, b, 255, tBeg, hfrac);
+    rVertex20 v2(p2.x, p2.y, h, r, g, b, 255, tEnd, hfrac);
+    rVertex20 v3(p2.x, p2.y, 0, r, g, b, 255, tEnd, 1.0f);
 
-    TexVertex(p1.x, p1.y, h,
-              tBeg,       1-h/Z_SCALE);
+    wallQuads[bucket].push_back(v0);
+    wallQuads[bucket].push_back(v1);
+    wallQuads[bucket].push_back(v2);
+    wallQuads[bucket].push_back(v0);
+    wallQuads[bucket].push_back(v2);
+    wallQuads[bucket].push_back(v3);
 
-    TexVertex(p2.x, p2.y, h,
-              tEnd,       1-h/Z_SCALE);
-
-    TexVertex(p2.x, p2.y, 0,
-              tEnd      , 1);
+    texBucket = bucket;
 }
 
 // maximal size of the arena wall shadow compared to the camera height
@@ -231,6 +240,51 @@ static tSettingItem<REAL> sg_arenaWallShadowNearConf("ARENA_WALL_SHADOW_NEAR",sg
 static REAL sg_arenaWallShadowDist = 100.0;
 static tSettingItem<REAL> sg_arenaWallShadowDistConf("ARENA_WALL_SHADOW_DIST",sg_arenaWallShadowDist);
 
+// Static accumulators for batch rendering, filled by RenderReal, flushed by RenderAll.
+// Thread safety: rendering is single-threaded; these are only accessed from the render thread.
+static std::vector<rVertex20> wallQuads_[5]; // 0-3: moviepack textures, 4: default
+static std::vector<rVertex20> shadowQuads_;
+
+void gWallRim_BeginBatch()
+{
+    for (int i = 0; i < 5; ++i) wallQuads_[i].clear();
+    shadowQuads_.clear();
+}
+
+void gWallRim_FlushBatch(rITexture* defaultTexture)
+{
+#ifndef DEDICATED
+    // Submit shadows (colored, no texture)
+    if (!shadowQuads_.empty())
+    {
+        rRenderStateKey state = rRenderStateKey::Colored(rBlendMode::Alpha);
+        rRenderQueue::Instance().Submit(rRenderPhase::OpaqueDynamic, state,
+                                        shadowQuads_.data(), shadowQuads_.size());
+    }
+
+    // Submit wall quads per texture bucket
+    for (int i = 0; i < 5; ++i)
+    {
+        if (wallQuads_[i].empty()) continue;
+
+        // Select the appropriate texture and capture its GL ID
+        if (i < 4)
+            gWallRim_mp[i]->Select();
+        else if (defaultTexture)
+            defaultTexture->Select();
+
+        GLint texId = 0;
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &texId);
+
+        rRenderStateKey state = rRenderStateKey::Textured(texId, rBlendMode::Alpha);
+        rRenderQueue::Instance().Submit(rRenderPhase::OpaqueDynamic, state,
+                                        wallQuads_[i].data(), wallQuads_[i].size());
+    }
+
+    rRenderQueue::Instance().ExecutePhase(rRenderPhase::OpaqueDynamic);
+#endif
+}
+
 void gWallRim::RenderReal(const eCamera *cam){
     if ( Edge() ){
         const eCoord *p1=&EndPoint(0);
@@ -242,8 +296,6 @@ void gWallRim::RenderReal(const eCamera *cam){
         // determine height and transparency
         bool transparency = sg_bugTransparency || ( sg_bugTransparencyDemand && renderHeight_ < height );
         REAL h = transparency ? height : renderHeight_;
-        if ( transparency )
-            RenderDisableState(rCapability::DepthTest);
 
       if (sg_MoviePack()){
             X_SCALE=sg_MPRimStretchX;
@@ -380,12 +432,12 @@ void gWallRim::RenderReal(const eCamera *cam){
                 eCoord P4=P2+normal*extension;
 
                 // render shadow
-                Color(0,0,0);
-                BeginQuads();
-                Vertex(P1.x, P1.y, 0);
-                Vertex(P2.x, P2.y, 0);
-                Vertex(P4.x, P4.y, 0);
-                Vertex(P3.x, P3.y, 0);
+                rVertex20 s0(P1.x, P1.y, 0, 0, 0, 0, 255, 0, 0);
+                rVertex20 s1(P2.x, P2.y, 0, 0, 0, 0, 255, 0, 0);
+                rVertex20 s2(P4.x, P4.y, 0, 0, 0, 0, 255, 0, 0);
+                rVertex20 s3(P3.x, P3.y, 0, 0, 0, 0, 255, 0, 0);
+                shadowQuads_.push_back(s0); shadowQuads_.push_back(s1); shadowQuads_.push_back(s2);
+                shadowQuads_.push_back(s0); shadowQuads_.push_back(s2); shadowQuads_.push_back(s3);
             }
         }
 
@@ -393,54 +445,52 @@ void gWallRim::RenderReal(const eCamera *cam){
             eCoord vec = P1-P2;
             REAL xs = vec.x*vec.x;
             REAL ys = vec.y*vec.y;
-            
+
             REAL intensity = .3 * xs/(xs+ys+1E-30);
-            
+
             REAL rwr = (rim_wall_red * .7) + intensity;
             REAL rwg = (rim_wall_green * .7) + intensity;
             REAL rwb = (rim_wall_blue * .7) + intensity;
-            
-            RenderEnd( true );
-            Color(rwr, rwg, rwb);
-        }
 
-        if (sg_MoviePack()){
-            bool sw=false;
+            uint8_t wr = static_cast<uint8_t>(rwr * 255.0f);
+            uint8_t wg = static_cast<uint8_t>(rwg * 255.0f);
+            uint8_t wb = static_cast<uint8_t>(rwb * 255.0f);
+            int texBucket = 0;
 
-            if (tBeg>tEnd){
-                Swap(P1,P2);
-                Swap(tBeg,tEnd);
-                //sw=true;
+            if (sg_MoviePack()){
+                bool sw=false;
+
+                if (tBeg>tEnd){
+                    Swap(P1,P2);
+                    Swap(tBeg,tEnd);
+                }
+
+                REAL ta=tBeg;
+                eCoord ca=P1;
+                for (int i=int(ceil(tBeg));i<tEnd;i++){
+                    eCoord cb=P1+(P2-P1)*((i-tBeg)/(tEnd-tBeg));
+                    gWallRim_helper(ca,cb,ta,i,h,Z_SCALE,sw, wr,wg,wb, wallQuads_, texBucket);
+                    ca=cb;
+                    ta=i;
+                }
+                gWallRim_helper(ca,P2,ta,tEnd,h,Z_SCALE,sw, wr,wg,wb, wallQuads_, texBucket);
             }
+            else{
+                REAL offset = 0;
+                if (tBeg>tEnd)
+                    offset = -floor(tEnd);
+                else
+                    offset = -floor(tBeg);
 
-            REAL ta=tBeg;
-            eCoord ca=P1;
-            for (int i=int(ceil(tBeg));i<tEnd;i++){
-                eCoord cb=P1+(P2-P1)*((i-tBeg)/(tEnd-tBeg));
-                gWallRim_helper(ca,cb,ta,i,h,Z_SCALE,sw);
-                ca=cb;
-                ta=i;
+                tBeg += offset;
+                tEnd += offset;
+
+                gWallRim_helper(*p1,*p2,tBeg,tEnd,h,Z_SCALE,false, wr,wg,wb, wallQuads_, texBucket);
             }
-            gWallRim_helper(ca,P2,ta,tEnd,h,Z_SCALE,sw);
-        }
-        else{
-            // wrap manually in y-direction, some graphics card are bad at it
-            REAL offset = 0;
-            if (tBeg>tEnd)
-                offset = -floor(tEnd);
-            else
-                offset = -floor(tBeg);
-
-            tBeg += offset;
-            tEnd += offset;
-
-            gWallRim_helper(*p1,*p2,tBeg,tEnd,h,Z_SCALE,false);
         }
 
         //eWall::Render_helper(edge,(p1->x+p1->y)/SCALE,(p2->x+p2->y)/SCALE,40,height);
             
-        if ( transparency )
-            RenderEnableState(rCapability::DepthTest);
     }
 
     // grow the wall again
@@ -878,10 +928,12 @@ static tConfItem< bool > sgc_simpleTrail( "SIMPLE_TRAIL", sg_simpleTrail );
 
 void gNetPlayerWall::RenderList(bool list, gWallRenderMode renderMode, rWallGeometryCollector* collector ){
     // Set render context for player walls (cycle trails)
+    rRenderContext prevCtx = sr_GetRenderContext();
     sr_SetRenderContext(rRenderContext::Game3D_PlayerWalls);
 
     if ( !cycle_ )
     {
+        sr_SetRenderContext(prevCtx);
         return;
     }
 
@@ -929,6 +981,7 @@ void gNetPlayerWall::RenderList(bool list, gWallRenderMode renderMode, rWallGeom
             if( denom <= 0 )
             {
                 // zero length wall
+                sr_SetRenderContext(prevCtx);
                 return;
             }
 
@@ -1065,6 +1118,7 @@ void gNetPlayerWall::RenderList(bool list, gWallRenderMode renderMode, rWallGeom
             }
         }
     }
+    sr_SetRenderContext(prevCtx);
 }
 
 
@@ -1137,57 +1191,6 @@ void gNetPlayerWall::RenderNormal(const eCoord &p1,const eCoord &p2,REAL ta,REAL
     REAL h=1;
 
     if (hfrac>0){
-        // New renderer path: add to geometry collector
-        if (collector)
-        {
-#ifdef XDEBUG
-            REAL extrarise = 0;
-            if ( this->id >= 0 )
-            {
-                extrarise = 1;
-            }
-#else
-            static const REAL extrarise = 0;
-#endif
-            // Add line (top edge)
-            if ( mode & gWallRenderMode_Lines && sg_renderBulkLines )
-            {
-                rPackedLineVertex lv0(p1.x, p1.y, h*hfrac, r, g, b, a);
-                rPackedLineVertex lv1(p2.x, p2.y, h*hfrac, r, g, b, a);
-                if (isDeath)
-                    collector->AddDeathLine(lv0, lv1);
-                else
-                    collector->AddNormalLine(lv0, lv1);
-            }
-
-            // Add quad (wall surface)
-            if ( mode & gWallRenderMode_Quads && sg_renderBulkQuads )
-            {
-                rPackedWallVertex v0(p1.x, p1.y, extrarise, ta, hfrac, r, g, b, 1.0f);
-                rPackedWallVertex v1(p1.x, p1.y, extrarise + h*hfrac, ta, 0, r, g, b, 1.0f);
-                rPackedWallVertex v2(p2.x, p2.y, extrarise + h*hfrac, te, 0, r, g, b, 1.0f);
-                rPackedWallVertex v3(p2.x, p2.y, extrarise, te, hfrac, r, g, b, 1.0f);
-                if (isDeath)
-                    collector->AddDeathQuad(v0, v1, v2, v3);
-                else
-                    collector->AddNormalQuad(v0, v1, v2, v3);
-            }
-            return;
-        }
-
-        // Legacy immediate mode path
-        if ( ( mode & gWallRenderMode_Lines && sg_renderBulkLines  ) ){
-
-            BeginLines();
-
-            upperlinecolor(r,g,b,a);
-            Vertex(p1.x,p1.y,h*hfrac);
-            upperlinecolor(r,g,b,a);
-            Vertex(p2.x,p2.y,h*hfrac);
-        }
-
-        //Color(r,g,b,a);
-
 #ifdef XDEBUG
         REAL extrarise = 0;
         if ( this->id >= 0 )
@@ -1197,25 +1200,28 @@ void gNetPlayerWall::RenderNormal(const eCoord &p1,const eCoord &p2,REAL ta,REAL
 #else
         static const REAL extrarise = 0;
 #endif
+        // Add line (top edge)
+        if ( mode & gWallRenderMode_Lines && sg_renderBulkLines )
+        {
+            rPackedLineVertex lv0(p1.x, p1.y, h*hfrac, r, g, b, a);
+            rPackedLineVertex lv1(p2.x, p2.y, h*hfrac, r, g, b, a);
+            if (isDeath)
+                collector->AddDeathLine(lv0, lv1);
+            else
+                collector->AddNormalLine(lv0, lv1);
+        }
+
+        // Add quad (wall surface)
         if ( mode & gWallRenderMode_Quads && sg_renderBulkQuads )
         {
-            BeginQuads();
-
-            Color(r,g,b,1);
-            TexCoord(ta,hfrac);
-            Vertex(p1.x,p1.y,extrarise);
-
-            Color(r,g,b,1);
-            TexCoord(ta,0);
-            Vertex(p1.x,p1.y,extrarise + h*hfrac);
-
-            Color(r,g,b,1);
-            TexCoord(te,0);
-            Vertex(p2.x,p2.y,extrarise + h*hfrac);
-
-            Color(r,g,b,1);
-            TexCoord(te,hfrac);
-            Vertex(p2.x,p2.y,extrarise);
+            rPackedWallVertex v0(p1.x, p1.y, extrarise, ta, hfrac, r, g, b, 1.0f);
+            rPackedWallVertex v1(p1.x, p1.y, extrarise + h*hfrac, ta, 0, r, g, b, 1.0f);
+            rPackedWallVertex v2(p2.x, p2.y, extrarise + h*hfrac, te, 0, r, g, b, 1.0f);
+            rPackedWallVertex v3(p2.x, p2.y, extrarise, te, hfrac, r, g, b, 1.0f);
+            if (isDeath)
+                collector->AddDeathQuad(v0, v1, v2, v3);
+            else
+                collector->AddNormalQuad(v0, v1, v2, v3);
         }
     }
 }
@@ -1291,8 +1297,7 @@ void gNetPlayerWall::RenderBegin(const eCoord &p1,const eCoord &pp2,REAL ta,REAL
 #define segs 5
 #define seginv (1/float(segs))
 
-    // New renderer path: add to geometry collector
-    if (collector && hfrac > 0)
+    if (hfrac > 0)
     {
         // Collect line strip vertices
         if ( mode & gWallRenderMode_Lines && sg_renderBeginLines )
@@ -1346,58 +1351,7 @@ void gNetPlayerWall::RenderBegin(const eCoord &p1,const eCoord &pp2,REAL ta,REAL
             }
             collector->AddBeginQuadStrip(quadVerts);
         }
-        return;
     }
-
-    // Legacy immediate mode path
-    if ( hfrac>0 ){
-        if( mode & gWallRenderMode_Lines && sg_renderBeginLines )
-        {
-            BeginLineStrip();
-
-            for (int i=0;i<=segs;i++){
-                REAL frag=i*seginv;
-                REAL rat=ra+frag*(re-ra);
-                REAL x=(p1.x+frag*(p2.x-p1.x))*(1-xfunc(rat))+ppos.x*xfunc(rat);
-                REAL y=(p1.y+frag*(p2.y-p1.y))*(1-xfunc(rat))+ppos.y*xfunc(rat);
-
-                REAL H=h*hfrac*hfunc(rat);
-                upperlinecolor(r,g,b,a*afunc(rat));
-                Vertex(x+H*cycle_->skew*sfunc(rat)*cycle_->dir.y,
-                           y-H*cycle_->skew*sfunc(rat)*cycle_->dir.x,
-                           H);
-            }
-        }
-    }
-
-    if( mode & gWallRenderMode_Quads && sg_renderBeginQuads )
-    {
-        BeginQuadStrip();
-
-        for (int i=0;i<=segs;i++){
-            REAL frag=i*seginv;
-            REAL rat=ra+frag*(re-ra);
-            REAL x=(p1.x+frag*(p2.x-p1.x))*(1-xfunc(rat))+ppos.x*xfunc(rat);
-            REAL y=(p1.y+frag*(p2.y-p1.y))*(1-xfunc(rat))+ppos.y*xfunc(rat);
-
-            // bottom
-            Color(r+cfunc(rat),g+cfunc(rat),b+cfunc(rat),a*afunc(rat));
-            TexCoord(ta+(te-ta)*frag,hfrac);
-            Vertex(x,y,0);
-
-            // top
-            Color(r+cfunc(rat),g+cfunc(rat),b+cfunc(rat),a*afunc(rat));
-            TexCoord(ta+(te-ta)*frag,0);
-            REAL H=h*hfrac*hfunc(rat);
-            Vertex(x+H*cycle_->skew*sfunc(rat)*cycle_->dir.y,
-                       y-H*cycle_->skew*sfunc(rat)*cycle_->dir.x,
-                       H);
-        }
-    }
-
-    // don't mix strips of different wall segments
-    RenderEnd();
-    sr_CheckGLError();
 }
 #endif
 

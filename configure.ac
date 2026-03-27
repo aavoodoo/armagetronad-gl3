@@ -1223,6 +1223,18 @@ if test ${have_glew} = true; then
 fi
 
 dnl *************************************************
+dnl         GLM (OpenGL Mathematics library)
+dnl *************************************************
+
+AC_CHECK_HEADERS([glm/glm.hpp],,
+AC_MSG_ERROR([
+GLM (OpenGL Mathematics) header library not found.
+You need GLM to compile ${progtitle}.
+Install it with: apt install libglm-dev (Debian/Ubuntu)
+                 dnf install glm-devel (Fedora)
+                 brew install glm (macOS)]))
+
+dnl *************************************************
 dnl         libpng (replaced by stb_image_write)
 dnl *************************************************
 

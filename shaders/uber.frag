@@ -8,8 +8,9 @@ layout(std140) uniform PerFrameData
     mat4 uTexMatrix;        // offset 128 (not used in fragment shader)
     mat3 uNormalMatrix;     // offset 192 (not used in fragment shader)
     float uTime;            // offset 240 - Animation time
-    vec2 uResolution;       // offset 244 - Screen resolution
-    int uRenderContext;     // offset 252 - Render context ID
+    float _pad0;            // offset 244 - padding (vec2 requires 8-byte alignment)
+    vec2 uResolution;       // offset 248 - Screen resolution
+    int uRenderContext;     // offset 256 - Render context ID
     // Render context values: 0=Unknown, 1=TitleScreen, 2=Menu, 3=Game3D,
     // 4=Sky, 5=Floor, 6=RimWalls, 7=PlayerWalls, 8=Cycles, 9=Zones, 10=Effects, 11=HUD
 };

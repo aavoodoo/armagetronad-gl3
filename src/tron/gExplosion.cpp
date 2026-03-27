@@ -421,7 +421,8 @@ bool sg_crashExplosionHud = true;
 
 #ifndef DEDICATED
 void gExplosion::Render(const eCamera *cam){
-    // Set render context for effects
+    // Set render context for effects (save/restore to avoid leaking state)
+    rRenderContext prevCtx = sr_GetRenderContext();
     sr_SetRenderContext(rRenderContext::Game3D_Effects);
 
 #ifdef USEPARTICLES
@@ -457,42 +458,13 @@ void gExplosion::Render(const eCamera *cam){
             rSubmitExplosion(pos.x, pos.y, 0.05f, a1, e,
                              explosion_r, explosion_g, explosion_b, fade,
                              directions.data(), expvec.Len());
+            sr_SetRenderContext(prevCtx);
             return;
         }
-
-        // Legacy immediate mode rendering path
-        ModelMatrix();
-        PushMatrix();
-        // Translate slightly above z=0 to avoid depth fighting with floor
-        TranslateMatrix(pos.x,pos.y,0.05);
-
-        //glDisable(GL_TEXTURE);
-        RenderDisableState(rCapability::Texture2D);
-
-        // Disable depth test and writing for transparent explosion effect
-        RenderDisableState(rCapability::DepthTest);
-        RenderDepthMask(false);
-
-        // Ensure blending is enabled for alpha fade
-        RenderEnableState(rCapability::Blend);
-        RenderBlendFunc(rBlendFactor::SrcAlpha, rBlendFactor::OneMinusSrcAlpha);
-
-        Color(explosion_r,explosion_g,explosion_b,fade);
-        BeginLines();
-        for (int i=expvec.Len()-1;i>=0;i--){
-            Vertex(a1*expvec[i].x[0],a1*expvec[i].x[1],a1*expvec[i].x[2]);
-            Vertex( e*expvec[i].x[0], e*expvec[i].x[1], e*expvec[i].x[2]);
-        }
-        RenderEnd();
-
-        // Restore depth test and writing
-        RenderEnableState(rCapability::DepthTest);
-        RenderDepthMask(true);
-
-        PopMatrix();
     }
 #endif
     //std::cout << "Finishing render\n";
+    sr_SetRenderContext(prevCtx);
 }
 
 void gExplosion::Render2D(tCoord scale) const {
@@ -510,20 +482,26 @@ void gExplosion::Render2D(tCoord scale) const {
         a1*=100;
         e*=100;
 
-        ModelMatrix();
-        PushMatrix();
-        TranslateMatrix(pos.x,pos.y,0);
+        // Batched rendering path using rRenderQueue
+        if (sr_useBatchedEffects)
+        {
+            // Prepare 2D direction vectors for rSubmitExplosion
+            // Use only x,y components, set z=0
+            std::vector<float> directions;
+            directions.reserve(expvec.Len() * 3);
+            for (int i = 0; i < expvec.Len(); ++i)
+            {
+                directions.push_back(expvec[i].x[0]);
+                directions.push_back(expvec[i].x[1]);
+                directions.push_back(0.0f); // z=0 for 2D
+            }
 
-        RenderDisableState(rCapability::Texture2D);
-
-        Color(explosion_r,explosion_g,explosion_b,fade);
-        BeginLines();
-        for(int i=expvec.Len()-1;i>=0;i--){
-            Vertex(a1*expvec[i].x[0],a1*expvec[i].x[1]);
-            Vertex( e*expvec[i].x[0], e*expvec[i].x[1]);
+            // Submit 2D explosion to HUD phase (for cockpit map rendering)
+            rSubmitExplosion(pos.x, pos.y, 0.0f, a1, e,
+                             explosion_r, explosion_g, explosion_b, fade,
+                             directions.data(), expvec.Len(), true);  // useHUDPhase=true
+            return;
         }
-        RenderEnd();
-        PopMatrix();
     }
 #endif
     //std::cout << "Finishing render\n";

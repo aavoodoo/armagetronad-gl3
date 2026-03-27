@@ -1,5 +1,9 @@
 #include "eSoundMixer.h"
 #include "rScreen.h"
+#include "rRender.h"
+#include "rVertex.h"
+#include "rRenderQueue.h"
+#include "rGL.h"
 #include "rZoneRenderer.h"
 #include "rBloomRenderer.h"
 #include "zShape.h"
@@ -579,133 +583,28 @@ void zShapeCircle::Render(const eCamera * cam )
     // Apply client-chosen extra alpha factor
     REAL effectiveAlpha = color_.a_ * sz_zoneAlpha;
 
-    // Use batched rendering if enabled
-    if (sr_useBatchedZones && effectiveRadius >= 0.0)
-    {
-        tCoord rot = GetRotation();
-        REAL rotationAngle = atan2(rot.y, rot.x);
-        REAL px = posx_.Evaluate(lasttime_ - referencetime_);
-        REAL py = posy_.Evaluate(lasttime_ - referencetime_);
-
-        rZoneRenderMode mode =
-            useAlpha ? rZoneRenderMode::Filled : rZoneRenderMode::Wireframe;
-
-        rSubmitCircularZoneProximity(
-            static_cast<float>(px), static_cast<float>(py),
-            static_cast<float>(effectiveRadius), static_cast<float>(bot),
-            static_cast<float>(effectiveHeight), static_cast<float>(height_mult),
-            static_cast<float>(rotationAngle), color_.r_, color_.g_, color_.b_,
-            static_cast<float>(effectiveAlpha), sg_segments, mode);
-
-        // Submit floor zone if needed
-        if (useAlpha && bot != 0.0 && sg_floor_radius_pct > 0.0)
-        {
-            rSubmitZoneFloor(static_cast<float>(px), static_cast<float>(py),
-                             static_cast<float>(effectiveRadius),
-                             static_cast<float>(sg_floor_radius_pct),
-                             static_cast<float>(rotationAngle), color_.r_, color_.g_,
-                             color_.b_, static_cast<float>(effectiveAlpha), sg_segments);
-        }
+    if (effectiveRadius < 0.0)
         return;
-    }
 
-    // Legacy immediate mode rendering
     tCoord rot = GetRotation();
+    REAL rotationAngle = atan2(rot.y, rot.x);
+    REAL px = posx_.Evaluate(lasttime_ - referencetime_);
+    REAL py = posy_.Evaluate(lasttime_ - referencetime_);
 
-    GLfloat m[4][4]={{rot.x,rot.y,0,0},
-                     {-rot.y,rot.x,0,0},
-                     {0,0,1,0},
-                     {posx_.Evaluate(lasttime_ - referencetime_), posy_.Evaluate(lasttime_ - referencetime_), 0,1}};
+    int sg_steps = GetEffectiveSegmentSteps();
+    float sg_segLength = static_cast<float>(GetEffectiveSegmentLength());
 
-    ModelMatrix();
-    PushMatrix();
+    rZoneRenderMode mode =
+        useAlpha ? rZoneRenderMode::Filled : rZoneRenderMode::Wireframe;
 
-    RenderDisableState(rCapability::Light0);
-    RenderDisableState(rCapability::Light1);
-    RenderDisableState(rCapability::Lighting);
-    RenderDisableState(rCapability::CullFace);
-    RenderBlendFunc( rBlendFactor::SrcAlpha, rBlendFactor::One );
-
-    //glDisable(GL_TEXTURE);
-    RenderDisableState(rCapability::Texture2D);
-
-    //	TranslateMatrix(pos.x,pos.y,0);
-
-    MultMatrix(m);
-    //	ScaleMatrix(.5,.5,.5);
-
-    if ( useAlpha ) {
-        RenderDepthMask(false);
-        BeginTriangleFan();
-    } else {
-        RenderDepthMask(true);
-        BeginLineStrip();
-    }
-
-    const int sg_steps = GetEffectiveSegmentSteps(); //<=0 ? 1 : sz_zoneSegSteps;
-    const REAL seglen = 2 * M_PI / sg_segments * GetEffectiveSegmentLength();
-    const REAL top = bot + effectiveHeight*height_mult;
-
-    // apply color, respecting client chosen extra alpha factor
-    rColor color = color_;
-    color.a_ *= sz_zoneAlpha;
-    color.Apply();
-
-    if (effectiveRadius >= 0.0)
-    {
-        for ( int i = sg_segments - 1; i>=0; --i )
-        {
-            REAL a = i * 2 * 3.14159 / REAL( sg_segments );
-            REAL sa = effectiveRadius * sin(a);
-            REAL ca = effectiveRadius * cos(a);
-            for ( int s = 0; s<sg_steps; ++s )
-            {
-                REAL b = a + seglen/sg_steps;                
-                REAL sb = effectiveRadius * sin(b);
-                REAL cb = effectiveRadius * cos(b);
-                
-                // classic zone
-                Vertex(sa, ca, bot);
-                if (top!=bot) {
-                    Vertex(sa, ca, top);
-                    Vertex(sb, cb, top);
-                }
-                Vertex(sb, cb, bot);
-                
-                if ( useAlpha )
-                {
-                    if (bot!=.0) {
-                        RenderEnd();
-                        BeginTriangleFan();
-                        color.Apply();
-                        Vertex(sa, ca, 0);
-                        Vertex(sb, cb, 0);
-                    }
-                    // floor zone
-                    Vertex(sb*sg_floor_radius_pct, cb*sg_floor_radius_pct, 0);
-                    Vertex(sa*sg_floor_radius_pct, ca*sg_floor_radius_pct, 0);
-                    RenderEnd();
-                    BeginTriangleFan();
-                } else {
-                    Vertex(sa, ca, bot);
-                    RenderEnd();
-                    BeginLineStrip();
-                }
-                a = b; // next segment step
-                sa = sb;
-                ca = cb;
-            }
-        }
-    }
-
-    RenderEnd();
-
-    RenderBlendFunc( rBlendFactor::SrcAlpha, rBlendFactor::OneMinusSrcAlpha );
-    RenderDepthMask(true);
-
-    PopMatrix();
+    rSubmitCircularZoneProximity(
+        static_cast<float>(px), static_cast<float>(py),
+        static_cast<float>(effectiveRadius), static_cast<float>(bot),
+        static_cast<float>(effectiveHeight), static_cast<float>(height_mult),
+        static_cast<float>(rotationAngle), color_.r_, color_.g_, color_.b_,
+        static_cast<float>(effectiveAlpha), sg_segments, sg_segLength, sg_steps,
+        static_cast<float>(sg_floor_radius_pct), mode);
 #endif
-
 }
 
 //HACK: render2d and render should probably be merged somehow, too much copy and paste here
@@ -715,52 +614,82 @@ void zShapeCircle::Render2D(tCoord scale) const {
     if ( color_.a_ <= 0 )
         return;
 
+    REAL effectiveRadius = scale_.Evaluate(lasttime_ - referencetime_) * radius.Evaluate(lasttime_ - referencetime_);
+    if (effectiveRadius < 0.0)
+        return;
+
     tCoord rot = GetRotation();
-
-    GLfloat m[4][4]={{rot.x,rot.y,0,0},
-                     {-rot.y,rot.x,0,0},
-                     {0,0,1,0},
-                     {posx_.Evaluate(lasttime_ - referencetime_), posy_.Evaluate(lasttime_ - referencetime_), 0,1}};
-
-    ModelMatrix();
-    PushMatrix();
-
-    MultMatrix(m);
-
-    BeginLineStrip();
+    REAL px = posx_.Evaluate(lasttime_ - referencetime_);
+    REAL py = posy_.Evaluate(lasttime_ - referencetime_);
 
     int sg_segments = GetEffectiveSegments();
     const int sg_steps = GetEffectiveSegmentSteps();
     const REAL seglen = 2 * M_PI / sg_segments * GetEffectiveSegmentLength();
 
-    color_.Apply();
+    uint8_t cr = static_cast<uint8_t>(color_.r_ * 255.0f);
+    uint8_t cg = static_cast<uint8_t>(color_.g_ * 255.0f);
+    uint8_t cb = static_cast<uint8_t>(color_.b_ * 255.0f);
+    uint8_t ca = static_cast<uint8_t>(color_.a_ * 255.0f);
 
-    REAL effectiveRadius;
-    effectiveRadius = scale_.Evaluate(lasttime_ - referencetime_) * radius.Evaluate(lasttime_ - referencetime_);
-    if (effectiveRadius >= 0.0)
+    // Apply zone transform to vertices on CPU
+    // m = rotation + translation (column-major)
+    auto xform = [&](REAL lx, REAL ly, float &ox, float &oy) {
+        ox = static_cast<float>(rot.x * lx - rot.y * ly + px);
+        oy = static_cast<float>(rot.y * lx + rot.x * ly + py);
+    };
+
+    // Get MVP to transform from map space to clip space
+    float mvp[16];
+    RenderGetMVPMatrix(mvp);
+    auto mvpXform = [&](float &x, float &y) {
+        float ix = x, iy = y;
+        x = mvp[0]*ix + mvp[4]*iy + mvp[12];
+        y = mvp[1]*ix + mvp[5]*iy + mvp[13];
+    };
+
+    // Viewport remap
+    GLint vp[4];
+    glGetIntegerv(GL_VIEWPORT, vp);
+    float fx = float(vp[0]) / sr_screenWidth;
+    float fy = float(vp[1]) / sr_screenHeight;
+    float fw = float(vp[2]) / sr_screenWidth;
+    float fh = float(vp[3]) / sr_screenHeight;
+    auto remap = [&](float &x, float &y) {
+        x = (fx + (x + 1.0f) * 0.5f * fw) * 2.0f - 1.0f;
+        y = (fy + (y + 1.0f) * 0.5f * fh) * 2.0f - 1.0f;
+    };
+
+    // Generate line segments for each arc
+    std::vector<rVertex20> lines;
+    for ( int i = sg_segments - 1; i>=0; --i )
     {
-        for ( int i = sg_segments - 1; i>=0; --i )
+        REAL a = i * 2 * 3.14159 / REAL( sg_segments );
+        REAL sa = effectiveRadius * sin(a);
+        REAL la = effectiveRadius * cos(a);
+        for ( int s = 0; s <= sg_steps; ++s )
         {
-            REAL a = i * 2 * 3.14159 / REAL( sg_segments );
-            REAL sa = effectiveRadius * sin(a);
-            REAL ca = effectiveRadius * cos(a);
-            Vertex(sa, ca);
-            for ( int s = 0; s<sg_steps; ++s )
-            {
-                REAL b = a + seglen/sg_steps;
-                REAL sb = effectiveRadius * sin(b);
-                REAL cb = effectiveRadius * cos(b);
-                Vertex(sb, cb);
-                a = b; // next step
-                sa = sb;
-                ca = cb;
-            }
-            RenderEnd();
-            BeginLineStrip();
+            REAL b = a + seglen / sg_steps;
+            REAL sb = effectiveRadius * sin(b);
+            REAL lb = effectiveRadius * cos(b);
+
+            float x1, y1, x2, y2;
+            xform(sa, la, x1, y1);
+            xform(sb, lb, x2, y2);
+            mvpXform(x1, y1);
+            mvpXform(x2, y2);
+            remap(x1, y1);
+            remap(x2, y2);
+            lines.push_back(rVertex20(x1, y1, 0, cr, cg, cb, ca, 0, 0));
+            lines.push_back(rVertex20(x2, y2, 0, cr, cg, cb, ca, 0, 0));
+
+            a = b;
+            sa = sb;
+            la = lb;
         }
     }
-    RenderEnd();
-    PopMatrix();
+
+    rRenderStateKey state = rRenderStateKey::HUD(0, rBlendMode::Alpha);
+    rRenderQueue::Instance().SubmitLines(rRenderPhase::HUD, state, lines.data(), lines.size());
 #endif
 }
 
@@ -939,78 +868,38 @@ void zShapePolygon::Render(const eCamera * cam )
         // Fall through to normal rendering below
     }
 
-    ModelMatrix();
-    PushMatrix();
+    REAL currentScale = scale_.Evaluate(lasttime_ - referencetime_);
 
-    RenderDisableState(rCapability::Light0);
-    RenderDisableState(rCapability::Light1);
-    RenderDisableState(rCapability::Lighting);
-    RenderDisableState(rCapability::CullFace);
-    RenderBlendFunc( rBlendFactor::SrcAlpha, rBlendFactor::One );
+    if (currentScale <= 0.0 || points.empty())
+        return;
 
-    //glDisable(GL_TEXTURE);
-    RenderDisableState(rCapability::Texture2D);
+    REAL px = posx_.Evaluate(lasttime_ - referencetime_);
+    REAL py = posy_.Evaluate(lasttime_ - referencetime_);
+    REAL rotationAngle = rotation2.evaluate(lasttime_);
+    REAL bot = GetEffectiveBottom();
+    REAL effectiveHeight = GetEffectiveHeight();
+    REAL effectiveAlpha = color_.a_ * sz_zoneAlpha;
 
-    //    MultMatrix(m);
-
-    REAL currentScale = 0.0;
-    TranslateMatrix(posx_.Evaluate(lasttime_ - referencetime_), posy_.Evaluate(lasttime_ - referencetime_), 0);
-    currentScale = scale_.Evaluate(lasttime_ - referencetime_);
-
-    if(currentScale > 0.0)
+    std::vector<float> pointsArray;
+    pointsArray.reserve(points.size() * 2);
+    for (const auto& point : points)
     {
-        ScaleMatrix(currentScale, currentScale, 1.0);
-
-        RotateMatrix(rotation2.evaluate(lasttime_)*180/M_PI, 0.0, 0.0, 1.0);
-
-        if ( useAlpha ) {
-            RenderDepthMask(false);
-            BeginQuads();
-        } else {
-            RenderEnd();
-            RenderDepthMask(true);
-            BeginLineStrip();
-        }
-
-        const REAL bot = GetEffectiveBottom();
-        const REAL top = bot + GetEffectiveHeight();
-
-        color_.Apply();
-
-
-
-
-        std::vector< myPoint >::const_iterator iter;
-        std::vector< myPoint >::const_iterator prevIter = points.end() - 1;
-
-        for(iter = points.begin();
-                iter != points.end();
-                prevIter = iter++)
-        {
-            REAL xp = (*iter).first.Evaluate( lasttime_ - referencetime_ ) ;
-            REAL yp = (*iter).second.Evaluate( lasttime_ - referencetime_ ) ;
-            REAL xpp = (*prevIter).first.Evaluate( lasttime_ - referencetime_ ) ;
-            REAL ypp = (*prevIter).second.Evaluate( lasttime_ - referencetime_ ) ;
-
-            Vertex(xp, yp, bot);
-            Vertex(xp, yp, top);
-            Vertex(xpp, ypp, top);
-            Vertex(xpp, ypp, bot);
-
-            if ( !useAlpha )
-            {
-                Vertex(xp, yp, bot);
-                RenderEnd();
-                BeginLineStrip();
-            }
-        }
-
-        RenderEnd();
-
-        RenderBlendFunc( rBlendFactor::SrcAlpha, rBlendFactor::OneMinusSrcAlpha );
-        RenderDepthMask(true);
+        REAL x = point.first.Evaluate(lasttime_ - referencetime_);
+        REAL y = point.second.Evaluate(lasttime_ - referencetime_);
+        pointsArray.push_back(static_cast<float>(x));
+        pointsArray.push_back(static_cast<float>(y));
     }
-    PopMatrix();
+
+    rZoneRenderMode mode = useAlpha ? rZoneRenderMode::Filled : rZoneRenderMode::Wireframe;
+
+    rSubmitPolygonZone(
+        static_cast<float>(px), static_cast<float>(py),
+        static_cast<float>(currentScale), static_cast<float>(currentScale),
+        static_cast<float>(bot), static_cast<float>(effectiveHeight),
+        static_cast<float>(rotationAngle),
+        pointsArray.data(), pointsArray.size() / 2,
+        color_.r_, color_.g_, color_.b_, static_cast<float>(effectiveAlpha),
+        mode);
 #endif
 }
 void zShapePolygon::Render2D(tCoord scale) const {
@@ -1018,43 +907,75 @@ void zShapePolygon::Render2D(tCoord scale) const {
     if ( color_.a_ <= 0 )
         return;
 
-    ModelMatrix();
-    PushMatrix();
+    REAL currentScale = scale_.Evaluate(lasttime_ - referencetime_);
+    if (currentScale <= 0.0 || points.empty())
+        return;
 
-    REAL currentScale = 0.0;
-    TranslateMatrix(posx_.Evaluate(lasttime_ - referencetime_), posy_.Evaluate(lasttime_ - referencetime_), 0);
+    REAL px = posx_.Evaluate(lasttime_ - referencetime_);
+    REAL py = posy_.Evaluate(lasttime_ - referencetime_);
+    REAL angle = rotation2.evaluate(lasttime_);
+    float cosA = static_cast<float>(cos(angle));
+    float sinA = static_cast<float>(sin(angle));
+    float sc = static_cast<float>(currentScale);
 
-    currentScale = scale_.Evaluate(lasttime_ - referencetime_);
+    uint8_t cr = static_cast<uint8_t>(color_.r_ * 255.0f);
+    uint8_t cg = static_cast<uint8_t>(color_.g_ * 255.0f);
+    uint8_t cb = static_cast<uint8_t>(color_.b_ * 255.0f);
+    uint8_t ca = static_cast<uint8_t>(color_.a_ * 255.0f);
 
-    if(currentScale > 0.0)
+    // Transform: translate + scale + rotate applied on CPU
+    auto xform = [&](REAL lx, REAL ly, float &ox, float &oy) {
+        float sx = sc * static_cast<float>(lx);
+        float sy = sc * static_cast<float>(ly);
+        ox = static_cast<float>(px) + cosA * sx - sinA * sy;
+        oy = static_cast<float>(py) + sinA * sx + cosA * sy;
+    };
+
+    float mvp[16];
+    RenderGetMVPMatrix(mvp);
+    auto mvpXform = [&](float &x, float &y) {
+        float ix = x, iy = y;
+        x = mvp[0]*ix + mvp[4]*iy + mvp[12];
+        y = mvp[1]*ix + mvp[5]*iy + mvp[13];
+    };
+
+    GLint vp[4];
+    glGetIntegerv(GL_VIEWPORT, vp);
+    float fx = float(vp[0]) / sr_screenWidth;
+    float fy = float(vp[1]) / sr_screenHeight;
+    float fw = float(vp[2]) / sr_screenWidth;
+    float fh = float(vp[3]) / sr_screenHeight;
+    auto remap = [&](float &x, float &y) {
+        x = (fx + (x + 1.0f) * 0.5f * fw) * 2.0f - 1.0f;
+        y = (fy + (y + 1.0f) * 0.5f * fh) * 2.0f - 1.0f;
+    };
+
+    std::vector<rVertex20> lines;
+    lines.reserve(points.size() * 2);
+
+    std::vector< myPoint >::const_iterator iter;
+    std::vector< myPoint >::const_iterator prevIter = points.end() - 1;
+
+    for(iter = points.begin(); iter != points.end(); prevIter = iter++)
     {
-        ScaleMatrix(currentScale, currentScale, 1.0);
+        REAL xp = (*iter).first.Evaluate( lasttime_ - referencetime_ );
+        REAL yp = (*iter).second.Evaluate( lasttime_ - referencetime_ );
+        REAL xpp = (*prevIter).first.Evaluate( lasttime_ - referencetime_ );
+        REAL ypp = (*prevIter).second.Evaluate( lasttime_ - referencetime_ );
 
-        RotateMatrix(rotation2.evaluate(lasttime_)*180/M_PI, 0.0, 0.0, 1.0);
-
-        BeginLines();
-
-        color_.Apply();
-
-        std::vector< myPoint >::const_iterator iter;
-        std::vector< myPoint >::const_iterator prevIter = points.end() - 1;
-
-        for(iter = points.begin();
-                iter != points.end();
-                prevIter = iter++)
-        {
-            REAL xp = (*iter).first.Evaluate( lasttime_ - referencetime_ ) ;
-            REAL yp = (*iter).second.Evaluate( lasttime_ - referencetime_ ) ;
-            REAL xpp = (*prevIter).first.Evaluate( lasttime_ - referencetime_ ) ;
-            REAL ypp = (*prevIter).second.Evaluate( lasttime_ - referencetime_ ) ;
-
-            Vertex(xp, yp);
-            Vertex(xpp, ypp);
-        }
-
-        RenderEnd();
+        float x1, y1, x2, y2;
+        xform(xp, yp, x1, y1);
+        xform(xpp, ypp, x2, y2);
+        mvpXform(x1, y1);
+        mvpXform(x2, y2);
+        remap(x1, y1);
+        remap(x2, y2);
+        lines.push_back(rVertex20(x1, y1, 0, cr, cg, cb, ca, 0, 0));
+        lines.push_back(rVertex20(x2, y2, 0, cr, cg, cb, ca, 0, 0));
     }
-    PopMatrix();
+
+    rRenderStateKey state = rRenderStateKey::HUD(0, rBlendMode::Alpha);
+    rRenderQueue::Instance().SubmitLines(rRenderPhase::HUD, state, lines.data(), lines.size());
 #endif
 }
 

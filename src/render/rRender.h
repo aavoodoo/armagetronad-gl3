@@ -63,6 +63,10 @@ public:
     //! Prepare for external VBO drawing (call before custom VBO renders)
     virtual void PrepareForVBODraw() {}
 
+    //! Invalidate shader state cache - call after external shader usage
+    //! Forces uniform re-upload on next draw
+    virtual void InvalidateShaderState() {}
+
     //! Set texture enabled state for VBO rendering
     virtual void SetTextureEnabled(bool enabled) {}
 
@@ -207,17 +211,41 @@ protected:
     int stackpos;
 };
 
-//! Global renderer pointer
-//! @warning THREAD SAFETY: This pointer is NOT thread-safe and must only be accessed
-//! @warning from the main rendering thread. OpenGL contexts are single-threaded by design.
-//! @warning Multi-threaded access will result in undefined behavior and crashes.
-//! @warning
-//! @warning LIFECYCLE: The renderer registers itself in the constructor and unregisters
-//! @warning in the destructor. Do not create temporary renderer objects as they will
-//! @warning unregister the active renderer.
-//! @warning
-//! @warning INITIALIZATION: Use sr_InitRenderer() to properly initialize the renderer.
-//! @warning CLEANUP: Use sr_RendererCleanup() to properly clean up the renderer.
+/**
+ * THREADING MODEL (GL3 Renderer):
+ *
+ * RENDER THREAD AFFINITY:
+ * - All renderer calls MUST occur on the thread that created the GL context
+ * - The global `renderer` pointer is accessed WITHOUT locks (intentional)
+ * - OpenGL is single-threaded by design - this is enforced
+ *
+ * LAZY INITIALIZATION (Thread-Safe):
+ * - Shaders: Protected by std::call_once in PrepareForDraw()
+ * - UBOs: Protected by std::call_once in PrepareForDraw()
+ * - Buffers: Recreated lazily on first use after context loss
+ *
+ * CONTEXT LOSS RECOVERY:
+ * - OnContextLost(): Releases GPU resources, resets std::once_flag
+ * - OnContextRestored(): Marks context valid, triggers lazy reload
+ * - Deferred deletion queue is cleared on context loss
+ *
+ * RESOURCE LIFETIME:
+ * - VBOs/VAOs: Deferred deletion after 2 frames via rResourceDeferredDelete
+ * - Textures: Reference counted via rResourceTexture::Use()/Release()
+ * - Shaders: Singleton manager, recreated on context restore
+ *
+ * LIFECYCLE:
+ * - The renderer registers itself in the constructor and unregisters in the destructor
+ * - Do not create temporary renderer objects as they will unregister the active renderer
+ *
+ * INITIALIZATION & CLEANUP:
+ * - Use sr_InitRenderer() to properly initialize the renderer
+ * - Use sr_RendererCleanup() to properly clean up the renderer
+ *
+ * SAFETY ASSERTIONS (DEBUG only):
+ * - sr_SetRenderContext(): Asserts single-threaded access
+ * - PrepareForDraw(): ThreadSanitizer clean
+ */
 extern rRenderer *renderer;
 
 inline void Vertex(REAL x, REAL y){
@@ -268,6 +296,12 @@ inline void RenderEnd(bool force=true){
 //! Call before rendering from custom VBOs to set up shader/uniforms
 inline void sr_PrepareForVBODraw(){
     if (renderer) renderer->PrepareForVBODraw();
+}
+
+//! Invalidate shader state cache - call after external shader usage
+//! Forces uniform re-upload on next draw
+inline void sr_InvalidateShaderState(){
+    if (renderer) renderer->InvalidateShaderState();
 }
 
 //! Set texture enabled state for VBO rendering

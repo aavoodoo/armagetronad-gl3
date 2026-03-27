@@ -34,8 +34,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "tConfiguration.h"
 #include "eRectangle.h"
 #include "rRender.h"
-#include "rStaticMesh.h"
-#include "rGeometryCollector.h"
+#include "../tron/gWall.h"
 
 #include <vector>
 
@@ -120,7 +119,6 @@ static tSettingItem<bool> se_RimWrapYConf
 ("RIM_WALL_WRAP_Y",se_RimWrapY);
 
 #ifndef DEDICATED
-static rStaticMesh se_rimStaticMesh;
 
 extern bool sg_MoviePack();
 
@@ -139,9 +137,6 @@ static rFileTexture se_RimWallWrap(rTextureGroups::TEX_WALL,"textures/rim_wall.p
 void eWallRim::RenderAll( eCamera * camera )
 {
 #ifndef DEDICATED
-    (void)camera;
-
-    // VBO-based rendering
     RenderEnableState(rCapability::DepthTest);
     RenderDisableState(rCapability::CullFace);
 
@@ -150,30 +145,17 @@ void eWallRim::RenderAll( eCamera * camera )
         ( se_RimWrapY ? se_RimWallWrap : se_RimWallNoWrap).Select();
     }
 
-    // Enable texturing for rim wall rendering
-    sr_SetTextureEnabled(true);
+    // Collect all rim wall geometry into batch accumulators
+    gWallRim_BeginBatch();
 
-    if ( se_rimStaticMesh.IsBuilt() )
-    {
-        // Render cached VBO
-        se_rimStaticMesh.Render();
+    for(int i=se_rimWalls.Len()-1;i>=0;i--){
+        se_rimWalls(i)->RenderReal( camera );
     }
-    else
-    {
-        // Build VBO by collecting geometry
-        rGeometryCollectionScope collector( se_rimStaticMesh );
 
-        for(int i=se_rimWalls.Len()-1;i>=0;i--){
-            se_rimWalls(i)->RenderReal( 0 );
-        }
-        RenderEnd();
-
-        // Mesh is now built, render it
-        if ( se_rimStaticMesh.IsBuilt() )
-        {
-            se_rimStaticMesh.Render();
-        }
-    }
+    // Submit and render all accumulated geometry
+    rITexture* defaultTex = sg_MoviePack() ? nullptr
+        : &( se_RimWrapY ? se_RimWallWrap : se_RimWallNoWrap );
+    gWallRim_FlushBatch(defaultTex);
 
     RenderEnableState(rCapability::CullFace);
 #endif
@@ -188,7 +170,7 @@ void eWallRim::DestroyDisplayList( int inhibitGeneration )
 {
 #ifndef DEDICATED
     (void)inhibitGeneration;
-    se_rimStaticMesh.Invalidate();
+    // No cached state to invalidate — rim walls submit to render queue each frame
 #endif
 }
 
