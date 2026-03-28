@@ -26,6 +26,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 */
 
 #include "eGameObject.h"
+#include "rGL.h"
 #include "uInputQueue.h"
 #include "eTimer.h"
 #include "eTess2.h"

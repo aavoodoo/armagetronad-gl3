@@ -483,14 +483,14 @@ void eGrid::display_simple( eCamera* cam, int viewer,bool floor,
                 for(int i=xn-EXTENSION;i<=xn+EXTENSION;i++){
                     REAL intens=INTENSITY(i*SIDELEN,x);
                     if (intens<0) intens=0;
-                    uint8_t a = static_cast<uint8_t>(intens * 255.0f);
+                    uint8_t a = rFloatToU8(intens);
                     gridLines.push_back(rVertex20(i*SIDELEN, y-SIDELEN*(EXTENSION+1), 0, fr, fg, fb, a, 0, 0));
                     gridLines.push_back(rVertex20(i*SIDELEN, y+SIDELEN*(EXTENSION+1), 0, fr, fg, fb, a, 0, 0));
                 }
                 for(int j=yn-EXTENSION;j<=yn+EXTENSION;j++){
                     REAL intens=INTENSITY(j*SIDELEN,y);
                     if (intens<0) intens=0;
-                    uint8_t a = static_cast<uint8_t>(intens * 255.0f);
+                    uint8_t a = rFloatToU8(intens);
                     gridLines.push_back(rVertex20(x-(EXTENSION+1)*SIDELEN, j*SIDELEN, 0, fr, fg, fb, a, 0, 0));
                     gridLines.push_back(rVertex20(x+(EXTENSION+1)*SIDELEN, j*SIDELEN, 0, fr, fg, fb, a, 0, 0));
                 }

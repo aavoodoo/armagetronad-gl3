@@ -99,10 +99,6 @@ static SDL_Surface* sr_LoadImageSTB(const char* filename)
 }
 #endif
 
-// MS OpenGL headers don't include this define
-#ifndef GL_CLAMP_TO_EDGE
-#define GL_CLAMP_TO_EDGE GL_CLAMP
-#endif
 
 // ******************************************************************************************
 // *
@@ -274,33 +270,25 @@ void rSurface::Create( SDL_Surface * surface )
     {
         switch (AA_GetSurfaceBytesPerPixel(surface_)){
         case 1:
-            format_ = GL_LUMINANCE;
+            format_ = rGLConst::Luminance;
             break;
 
         case 2:
-            format_ = GL_LUMINANCE8_ALPHA8;
+            format_ = rGLConst::Luminance8Alpha8;
             break;
 
         case 3:
-#ifdef GL_BRG
             if (AA_GetSurfaceRmask(surface_) == 0x000000ff)
-                format_ = GL_RGB;
+                format_ = rGLConst::RGB;
             else
-                format_ = GL_BGR;
-#else
-            format_ = GL_RGB;
-#endif
+                format_ = rGLConst::BGR;
             break;
 
         case 4:
-#ifdef GL_BGRA
             if (AA_GetSurfaceRmask(surface_) == 0x000000ff)
-                format_ = GL_RGBA;
+                format_ = rGLConst::RGBA;
             else
-                format_ = GL_BGRA;
-#else
-            format_ = GL_RGBA;
-#endif
+                format_ = rGLConst::BGRA;
             break;
 
         default:
@@ -308,10 +296,10 @@ void rSurface::Create( SDL_Surface * surface )
                 // fallback: convert the texture into a known format.
 #if SDL_BYTEORDER == SDL_BIG_ENDIAN
                 SDL_PixelFormat targetFormat = SDL_PIXELFORMAT_BGRA8888;
-                format_ = GL_BGRA;
+                format_ = rGLConst::BGRA;
 #else
                 SDL_PixelFormat targetFormat = SDL_PIXELFORMAT_RGBA8888;
-                format_ = GL_RGBA;
+                format_ = rGLConst::RGBA;
 #endif
 
                 SDL_Surface *convtex = SDL_ConvertSurface(surface_, targetFormat);
@@ -674,7 +662,7 @@ void rISurfaceTexture::Upload( rSurface const & surface )
 {
 #ifndef DEDICATED
     sr_LockSDL();
-    GLenum texformat = surface.GetFormat();
+    int texformat = surface.GetFormat();
     SDL_Surface * tex = surface.GetSurface();
     tASSERT( tex );
 
@@ -683,25 +671,25 @@ void rISurfaceTexture::Upload( rSurface const & surface )
     ProcessImage(tex);
 
     if(repx_)
-        RenderTexParameter(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_REPEAT);
+        RenderTexParameter(rGLConst::Texture2D,rGLConst::TextureWrapS,rGLConst::Repeat);
     else
-        RenderTexParameter(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
+        RenderTexParameter(rGLConst::Texture2D,rGLConst::TextureWrapS,rGLConst::ClampToEdge);
     if(repy_)
-        RenderTexParameter(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_REPEAT);
+        RenderTexParameter(rGLConst::Texture2D,rGLConst::TextureWrapT,rGLConst::Repeat);
     else
-        RenderTexParameter(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+        RenderTexParameter(rGLConst::Texture2D,rGLConst::TextureWrapT,rGLConst::ClampToEdge);
 
     int format;
     if (sr_texturesTruecolor)
         if (storageHack_ || ( storeAlpha_ && texalpha ) )
-            format=GL_RGBA8;
+            format=rGLConst::RGBA8;
         else
-            format=GL_RGB8;
+            format=rGLConst::RGB8;
     else
         if (storageHack_ || ( storeAlpha_ && texalpha ) )
-            format=GL_RGBA4;
+            format=rGLConst::RGBA4;
         else
-            format=GL_RGB5;
+            format=rGLConst::RGB5;
 
     if( !sr_IsPowerOfTwo( tex->w ) || !sr_IsPowerOfTwo( tex->h ) )
     {
@@ -721,9 +709,9 @@ void rISurfaceTexture::Upload( rSurface const & surface )
         }
 
         // no power of two, use modern mipmap generation
-        RenderTexImage2D(GL_TEXTURE_2D, 0, format, tex->w, tex->h, 0,
-                         texformat, GL_UNSIGNED_BYTE, tex->pixels);
-        RenderGenerateMipmap(GL_TEXTURE_2D);
+        RenderTexImage2D(rGLConst::Texture2D, 0, format, tex->w, tex->h, 0,
+                         texformat, rGLConst::UnsignedByte, tex->pixels);
+        RenderGenerateMipmap(rGLConst::Texture2D);
     }
     else
     {
@@ -745,17 +733,17 @@ void rISurfaceTexture::Upload( rSurface const & surface )
             if( !sizeOK && tex->w <= sr_GetMaxTextureSize() && tex->h <= sr_GetMaxTextureSize() )
             {
                 // so far, so good; check via proxy
-                RenderTexImage2D(GL_PROXY_TEXTURE_2D,level,format,tex->w,tex->h,0,
-                                 texformat,GL_UNSIGNED_BYTE,tex->pixels);
-                int width = RenderGetTexLevelParameteriv(GL_PROXY_TEXTURE_2D, 0, GL_TEXTURE_WIDTH);
+                RenderTexImage2D(rGLConst::ProxyTexture2D,level,format,tex->w,tex->h,0,
+                                 texformat,rGLConst::UnsignedByte,tex->pixels);
+                int width = RenderGetTexLevelParameteriv(rGLConst::ProxyTexture2D, 0, rGLConst::TextureWidth);
                 sizeOK = ( width != 0 );
             }
 
             if( sizeOK )
             {
                 // upload and increase level
-                RenderTexImage2D(GL_TEXTURE_2D,level,format,tex->w,tex->h,0,
-                                 texformat,GL_UNSIGNED_BYTE,tex->pixels);
+                RenderTexImage2D(rGLConst::Texture2D,level,format,tex->w,tex->h,0,
+                                 texformat,rGLConst::UnsignedByte,tex->pixels);
                 level++;
             }
 
@@ -794,7 +782,7 @@ void rISurfaceTexture::OnSelect( bool enforce )
     if(sr_glOut)
     {
         int texmod=rTextureGroups::TextureMode[group_];
-        if (enforce && texmod<0) texmod=GL_NEAREST_MIPMAP_NEAREST;
+        if (enforce && texmod<0) texmod=rGLConst::NearestMipmapNearest;
 
         if(textureModeLast_!=texmod)
         {
@@ -803,7 +791,7 @@ void rISurfaceTexture::OnSelect( bool enforce )
             // std::cerr << "loading texture " << fileName << ':' << tint << "\n";
 
             if (texmod>0){
-                RenderBindTexture(GL_TEXTURE_2D,tint_);
+                RenderBindTexture(rGLConst::Texture2D,tint_);
 
                 if (textureModeLast_<0)
                 {
@@ -811,40 +799,40 @@ void rISurfaceTexture::OnSelect( bool enforce )
                     OnSelectCore();
                 }
 
-                RenderEnableState(GL_TEXTURE_2D);
+                RenderEnableState(rGLConst::Texture2D);
 
-                RenderTexParameter(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,
+                RenderTexParameter(rGLConst::Texture2D,rGLConst::TextureMinFilter,
                                    texmod);
 
                 switch(texmod)
                 {
-                case GL_NEAREST:
-                case GL_NEAREST_MIPMAP_NEAREST:
-                    RenderTexParameter(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,
-                                       GL_NEAREST);
+                case rGLConst::Nearest:
+                case rGLConst::NearestMipmapNearest:
+                    RenderTexParameter(rGLConst::Texture2D,rGLConst::TextureMagFilter,
+                                       rGLConst::Nearest);
                     break;
                 default:
-                    RenderTexParameter(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,
-                                       GL_LINEAR);
+                    RenderTexParameter(rGLConst::Texture2D,rGLConst::TextureMagFilter,
+                                       rGLConst::Linear);
                     break;
                 }
 
             }
             else
             {
-                RenderDisableState(GL_TEXTURE_2D);
+                RenderDisableState(rGLConst::Texture2D);
             }
         }
         else
         {
-            RenderBindTexture(GL_TEXTURE_2D,tint_);
+            RenderBindTexture(rGLConst::Texture2D,tint_);
             if (texmod>0)
             {
-                RenderEnableState(GL_TEXTURE_2D);
+                RenderEnableState(rGLConst::Texture2D);
             }
             else
             {
-                RenderDisableState(GL_TEXTURE_2D);
+                RenderDisableState(rGLConst::Texture2D);
             }
         }
         textureModeLast_=texmod;
@@ -1004,7 +992,7 @@ tList<rITexture> rITexture::s_textures_;
 
 int rTextureGroups::TextureMode[rTextureGroups::TEX_GROUPS]
 #ifndef DEDICATED
-={GL_LINEAR_MIPMAP_LINEAR, GL_LINEAR_MIPMAP_LINEAR, GL_LINEAR_MIPMAP_LINEAR, GL_LINEAR }
+={rGLConst::LinearMipmapLinear, rGLConst::LinearMipmapLinear, rGLConst::LinearMipmapLinear, rGLConst::Linear }
 #endif
 ;
 
@@ -1116,13 +1104,13 @@ void rResourceTexture::Select() {
         tex_->Select();
         // Override the actual texture's settings
         if(repx_)
-            RenderTexParameter(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_REPEAT);
+            RenderTexParameter(rGLConst::Texture2D,rGLConst::TextureWrapS,rGLConst::Repeat);
         else
-            RenderTexParameter(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
+            RenderTexParameter(rGLConst::Texture2D,rGLConst::TextureWrapS,rGLConst::ClampToEdge);
         if(repy_)
-            RenderTexParameter(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_REPEAT);
+            RenderTexParameter(rGLConst::Texture2D,rGLConst::TextureWrapT,rGLConst::Repeat);
         else
-            RenderTexParameter(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+            RenderTexParameter(rGLConst::Texture2D,rGLConst::TextureWrapT,rGLConst::ClampToEdge);
     } else {
         tERR_WARN("Trying to select a resource texture that's not loaded");
     }

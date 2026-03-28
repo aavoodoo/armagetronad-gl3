@@ -72,7 +72,7 @@ tCONFIG_ENUM( rVSync );
 SDL_Window   *sr_screen=NULL;
 SDL_GLContext sr_glcontext=NULL;
 
-static int default_texturemode = GL_LINEAR_MIPMAP_LINEAR;
+static int default_texturemode = rGLConst::LinearMipmapLinear;
 #endif // DEDICATED
 
 rDisplayListUsage sr_useDisplayLists=rDisplayList_Off;
@@ -965,21 +965,21 @@ static bool lowlevel_sr_InitDisplay(){
             {
                 texmode = default_texturemode;
             }
-            if( texmode < GL_NEAREST )
+            if( texmode < rGLConst::Nearest )
             {
-                texmode = GL_NEAREST;
+                texmode = rGLConst::Nearest;
             }
-            if( texmode > GL_LINEAR_MIPMAP_LINEAR )
+            if( texmode > rGLConst::LinearMipmapLinear )
             {
-                texmode = GL_LINEAR_MIPMAP_LINEAR;
+                texmode = rGLConst::LinearMipmapLinear;
             }
         }
     }
 
-    gl_vendor     << RenderGetRendererString(GL_VENDOR);
-    gl_renderer   << RenderGetRendererString(GL_RENDERER);
-    gl_version    << RenderGetRendererString(GL_VERSION);
-    gl_extensions << RenderGetRendererString(GL_EXTENSIONS);
+    gl_vendor     << RenderGetRendererString(rGLConst::Vendor);
+    gl_renderer   << RenderGetRendererString(rGLConst::Renderer);
+    gl_version    << RenderGetRendererString(rGLConst::Version);
+    gl_extensions << RenderGetRendererString(rGLConst::Extensions);
 
     // Display lists are not used in GL3 renderer
 
@@ -1008,9 +1008,9 @@ static bool lowlevel_sr_InitDisplay(){
     renderer_identification << "SDL 1.2\n";
     renderer_identification << "CD=" << currentScreensetting.colorDepth  << '\n';
     renderer_identification << "FS=" << currentScreensetting.fullscreen  << '\n';
-    renderer_identification << "GL_VENDOR=" << gl_vendor   << '\n';
-    renderer_identification << "GL_RENDERER=" << gl_renderer << '\n';
-    renderer_identification << "GL_VERSION=" << gl_version  << '\n';
+    renderer_identification << "rGLConst::Vendor=" << gl_vendor   << '\n';
+    renderer_identification << "rGLConst::Renderer=" << gl_renderer << '\n';
+    renderer_identification << "rGLConst::Version=" << gl_version  << '\n';
     #endif
 
     if (// test for Windows software GL (be a little flexible...)
@@ -1047,13 +1047,13 @@ static bool lowlevel_sr_InitDisplay(){
     }
 
     // fonts look best in bilinear filtering, no mipmaps
-    if ( rTextureGroups::TextureMode[rTextureGroups::TEX_FONT] > GL_LINEAR )
-        rTextureGroups::TextureMode[rTextureGroups::TEX_FONT] = GL_LINEAR;
+    if ( rTextureGroups::TextureMode[rTextureGroups::TEX_FONT] > rGLConst::Linear )
+        rTextureGroups::TextureMode[rTextureGroups::TEX_FONT] = rGLConst::Linear;
 
     // disable trilinear filtering for ATI cards
     if ( strstr( gl_vendor, "ATI" ) )
     {
-        default_texturemode = GL_LINEAR_MIPMAP_NEAREST;
+        default_texturemode = rGLConst::LinearMipmapNearest;
     }
 
     // wait for activation if we were ALT-Tabbed away:
@@ -1299,7 +1299,7 @@ void sr_LoadDefaultConfig(){
         rTextureGroups::TextureMode[i]=default_texturemode;
 
     // fonts look best in bilinear filtering, no mipmaps
-    rTextureGroups::TextureMode[rTextureGroups::TEX_FONT]=GL_LINEAR;
+    rTextureGroups::TextureMode[rTextureGroups::TEX_FONT]=rGLConst::Linear;
     #endif
     sr_floorDetail=rFLOOR_TWOTEXTURE;
     sr_floorMirror=rMIRROR_OFF;
@@ -1314,8 +1314,8 @@ void sr_LoadDefaultConfig(){
             rTextureGroups::TextureMode[i]=-1;
 
     #ifndef DEDICATED
-        rTextureGroups::TextureMode[rTextureGroups::TEX_OBJ]=GL_NEAREST_MIPMAP_NEAREST;
-        rTextureGroups::TextureMode[rTextureGroups::TEX_FONT]=GL_NEAREST_MIPMAP_NEAREST;
+        rTextureGroups::TextureMode[rTextureGroups::TEX_OBJ]=rGLConst::NearestMipmapNearest;
+        rTextureGroups::TextureMode[rTextureGroups::TEX_FONT]=rGLConst::NearestMipmapNearest;
     #endif
 
         sr_highRim=false;
@@ -1354,37 +1354,37 @@ void sr_ResetRenderState(bool menu){
     // Use renderer abstraction to ensure gl3Renderer state tracking is updated
 
     if (menu){
-        RenderDisableState(GL_DEPTH_TEST);
-        RenderHint(GL_PERSPECTIVE_CORRECTION_HINT, GL_FASTEST);
+        RenderDisableState(rGLConst::DepthTest);
+        RenderHint(0x0C50, rGLConst::Fastest);
         RenderViewport(0, 0, sr_screenWidth, sr_screenHeight);
     }
     else{
-        RenderEnableState(GL_DEPTH_TEST);
-        RenderDepthFunc(GL_LEQUAL);
+        RenderEnableState(rGLConst::DepthTest);
+        RenderDepthFunc(rGLConst::LEqual);
     }
 
     if (sr_dither)
-        RenderEnableState(GL_DITHER);
+        RenderEnableState(0x0BD0);
     else
-        RenderDisableState(GL_DITHER);
+        RenderDisableState(0x0BD0);
 
-    RenderDisableState(GL_LIGHTING);
+    RenderDisableState(rGLConst::Lighting);
 
     // disable texture mapping (selecting textures will reactivate it)
-    RenderDisableState(GL_TEXTURE_2D);
+    RenderDisableState(rGLConst::Texture2D);
 
     // Note: Flat/smooth shading is always smooth in GL3 renderer (vertex color interpolation)
     // The RenderShadeModel calls have been removed as they are no-ops in the modern renderer
 
     // alpha blending
     if (sr_alphaBlend){
-        RenderAlphaFunc(GL_GREATER, 0);
-        RenderEnableState(GL_BLEND);
-        RenderBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        RenderAlphaFunc(rGLConst::Greater, 0);
+        RenderEnableState(rGLConst::Blend);
+        RenderBlendFunc(rGLConst::SrcAlpha, rGLConst::OneMinusSrcAlpha);
     }
     else{
-        RenderDisableState(GL_ALPHA_TEST);
-        RenderDisableState(GL_BLEND);
+        RenderDisableState(rGLConst::AlphaTest);
+        RenderDisableState(rGLConst::Blend);
     }
 
     // reset matrices

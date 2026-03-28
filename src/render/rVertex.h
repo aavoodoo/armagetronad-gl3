@@ -33,6 +33,11 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 //! @file rVertex.h
 //! Unified vertex formats for the modern GL3 renderer.
+
+//! Clamp float [0..1] to uint8_t [0..255]
+inline uint8_t rFloatToU8(float f) {
+    return static_cast<uint8_t>(f < 0 ? 0 : (f > 1 ? 255 : f * 255.0f));
+}
 //!
 //! Two formats cover all rendering needs:
 //! - rVertex20: Standard format for 90% of geometry (walls, zones, 2D, effects)
@@ -104,10 +109,10 @@ struct rVertex20
     //! Set color from floats (0.0-1.0)
     void SetColorF(float r, float g, float b, float a = 1.0f)
     {
-        color[0] = static_cast<uint8_t>(r * 255.0f);
-        color[1] = static_cast<uint8_t>(g * 255.0f);
-        color[2] = static_cast<uint8_t>(b * 255.0f);
-        color[3] = static_cast<uint8_t>(a * 255.0f);
+        color[0] = static_cast<uint8_t>(r < 0 ? 0 : (r > 1 ? 255 : r * 255.0f));
+        color[1] = static_cast<uint8_t>(g < 0 ? 0 : (g > 1 ? 255 : g * 255.0f));
+        color[2] = static_cast<uint8_t>(b < 0 ? 0 : (b > 1 ? 255 : b * 255.0f));
+        color[3] = static_cast<uint8_t>(a < 0 ? 0 : (a > 1 ? 255 : a * 255.0f));
     }
 
     //! Set texture coordinates from floats
@@ -209,10 +214,10 @@ struct rVertexLit32
     //! Set color from floats (0.0-1.0)
     void SetColorF(float r, float g, float b, float a = 1.0f)
     {
-        color[0] = static_cast<uint8_t>(r * 255.0f);
-        color[1] = static_cast<uint8_t>(g * 255.0f);
-        color[2] = static_cast<uint8_t>(b * 255.0f);
-        color[3] = static_cast<uint8_t>(a * 255.0f);
+        color[0] = static_cast<uint8_t>(r < 0 ? 0 : (r > 1 ? 255 : r * 255.0f));
+        color[1] = static_cast<uint8_t>(g < 0 ? 0 : (g > 1 ? 255 : g * 255.0f));
+        color[2] = static_cast<uint8_t>(b < 0 ? 0 : (b > 1 ? 255 : b * 255.0f));
+        color[3] = static_cast<uint8_t>(a < 0 ? 0 : (a > 1 ? 255 : a * 255.0f));
     }
 
     //! Set texture coordinates from floats

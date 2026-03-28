@@ -80,10 +80,10 @@ static uMenuItemSubmenu smp(&sg_screenMenu,&screen_menu_prefs,
 static uMenuItemFunction smm(&sg_screenMenu,"$screen_mode_menu",
                              "$screen_mode_menu_help", sg_ScreenModeMenu );
 
-static tConfItemLine c_ext("GL_EXTENSIONS",gl_extensions);
-static tConfItemLine c_ver("GL_VERSION",gl_version);
-static tConfItemLine c_rEnd("GL_RENDERER",gl_renderer);
-static tConfItemLine c_vEnd("GL_VENDOR",gl_vendor);
+static tConfItemLine c_ext("rGLConst::Extensions",gl_extensions);
+static tConfItemLine c_ver("rGLConst::Version",gl_version);
+static tConfItemLine c_rEnd("rGLConst::Renderer",gl_renderer);
+static tConfItemLine c_vEnd("rGLConst::Vendor",gl_vendor);
 // static tConfItemLine a_ver("ARMAGETRON_VERSION",st_programVersion);
 
 static uMenuItemStringWithHistory::history_t &sg_consoleHistory() {
@@ -132,25 +132,25 @@ public:
             ("$texture_off_text","$texture_off_help",-1);
 #ifndef DEDICATED
         uMenuItemSelection<int>::NewChoice
-        ("$texture_nearest_text","$texture_nearest_help",GL_NEAREST);
+        ("$texture_nearest_text","$texture_nearest_help",rGLConst::Nearest);
 
         uMenuItemSelection<int>::NewChoice
-        ("$texture_bilinear_text","$texture_bilinear_help",GL_LINEAR);
+        ("$texture_bilinear_text","$texture_bilinear_help",rGLConst::Linear);
 
         if(!font)
         {
             uMenuItemSelection<int>::NewChoice
             ("$texture_mipmap_nearest_text",
              "$texture_mipmap_nearest_help",
-             GL_NEAREST_MIPMAP_NEAREST);
+             rGLConst::NearestMipmapNearest);
             uMenuItemSelection<int>::NewChoice
             ("$texture_mipmap_bilinear_text",
              "$texture_mipmap_bilinear_help",
-             GL_LINEAR_MIPMAP_NEAREST);
+             rGLConst::LinearMipmapNearest);
             uMenuItemSelection<int>::NewChoice
             ("$texture_mipmap_trilinear_text",
              "$texture_mipmap_trilinear_help",
-             GL_LINEAR_MIPMAP_LINEAR);
+             rGLConst::LinearMipmapLinear);
         }
     #endif
     }

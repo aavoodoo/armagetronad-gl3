@@ -244,15 +244,15 @@ void gSpark::Render(const eCamera *cam){
                                    size3Ofs, vel3Ofs, velB3Ofs, color3Ofs, alpha1Ofs, age1Ofs);
     if(cnt < 1) return;
 
-    RenderEnableClientState(GL_COLOR_ARRAY);
-    RenderColorPointer(4, GL_FLOAT, int(flstride) * sizeof(float), ptr + color3Ofs);
+    RenderEnableClientState(rGLConst::ColorArray);
+    RenderColorPointer(4, rGLConst::Float, int(flstride) * sizeof(float), ptr + color3Ofs);
 
-    RenderEnableClientState(GL_VERTEX_ARRAY);
-    RenderVertexPointer(3, GL_FLOAT, int(flstride) * sizeof(float), ptr + pos3Ofs);
+    RenderEnableClientState(rGLConst::VertexArray);
+    RenderVertexPointer(3, rGLConst::Float, int(flstride) * sizeof(float), ptr + pos3Ofs);
 
-    RenderDrawArrays(GL_POINTS, 0, cnt);
-    RenderDisableClientState(GL_VERTEX_ARRAY);
-    RenderDisableClientState(GL_COLOR_ARRAY);
+    RenderDrawArrays(rGLConst::Points, 0, cnt);
+    RenderDisableClientState(rGLConst::VertexArray);
+    RenderDisableClientState(rGLConst::ColorArray);
 #endif
 }
 

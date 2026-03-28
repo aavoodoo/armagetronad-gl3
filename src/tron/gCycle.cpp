@@ -4666,10 +4666,10 @@ void gCycle::Render(const eCamera *cam){
         ModelMatrix();
 
         /*
-          RenderDisableState(GL_TEXTURE_GEN_S);
-          RenderDisableState(GL_TEXTURE_GEN_T);
-          RenderDisableState(GL_TEXTURE_GEN_Q);
-          RenderDisableState(GL_TEXTURE_GEN_R);
+          RenderDisableState(0x0C60);
+          RenderDisableState(0x0C61);
+          RenderDisableState(0x0C63);
+          RenderDisableState(0x0C62);
         */
 
         RenderDisableState(rCapability::Light0);

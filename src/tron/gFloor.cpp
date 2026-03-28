@@ -183,8 +183,8 @@ static void MenuBackground(){
         unsigned int textureId = RenderGetBoundTexture2D();
 
         // Force texture to repeat mode for tiling
-        RenderTexParameter(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-        RenderTexParameter(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+        RenderTexParameter(rGLConst::Texture2D, rGLConst::TextureWrapS, rGLConst::Repeat);
+        RenderTexParameter(rGLConst::Texture2D, rGLConst::TextureWrapT, rGLConst::Repeat);
 
         // Get floor color for tinting (dark greenish-blue)
         REAL floorR, floorG, floorB;

@@ -81,28 +81,28 @@ rTextureRenderTarget::rTextureRenderTarget( int width, int height )
         sr_CheckGLError();
 
         // generate and bind texture
-        RenderBindTexture( GL_TEXTURE_2D, texture_ );
+        RenderBindTexture( rGLConst::Texture2D, texture_ );
         sr_CheckGLError();
 
         // make texture
-        RenderTexImage2D( GL_TEXTURE_2D, 0, GL_RGB8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL );
+        RenderTexImage2D( rGLConst::Texture2D, 0, rGLConst::RGB8, width, height, 0, rGLConst::RGBA, rGLConst::UnsignedByte, NULL );
         sr_CheckGLError();
 
-        RenderTexParameter(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-        RenderTexParameter(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-        RenderTexParameter(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-        RenderTexParameter(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        RenderTexParameter(rGLConst::Texture2D, rGLConst::TextureMinFilter, rGLConst::Nearest);
+        RenderTexParameter(rGLConst::Texture2D, rGLConst::TextureMagFilter, rGLConst::Nearest);
+        RenderTexParameter(rGLConst::Texture2D, rGLConst::TextureWrapS, rGLConst::ClampToEdge);
+        RenderTexParameter(rGLConst::Texture2D, rGLConst::TextureWrapT, rGLConst::ClampToEdge);
 
-        RenderFramebufferTexture2D( GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture_, 0 );
+        RenderFramebufferTexture2D( rGLConst::ColorAttachment0, rGLConst::Texture2D, texture_, 0 );
         sr_CheckGLError();
 
         RenderBindRenderbuffer( depthBuffer_ );
         sr_CheckGLError();
 
-        RenderRenderbufferStorage( GL_DEPTH_COMPONENT32, width, height );
+        RenderRenderbufferStorage( rGLConst::DepthComponent32, width, height );
         sr_CheckGLError();
 
-        RenderFramebufferRenderbuffer( GL_DEPTH_ATTACHMENT, depthBuffer_ );
+        RenderFramebufferRenderbuffer( rGLConst::DepthAttachment, depthBuffer_ );
         sr_CheckGLError();
 
         if ( !RenderCheckFramebufferStatus() )
@@ -154,6 +154,6 @@ void rTextureRenderTarget::Restore()
 void rTextureRenderTarget::OnSelect(bool)
 {
 #ifndef DEDICATED
-    RenderBindTexture( GL_TEXTURE_2D, texture_ );
+    RenderBindTexture( rGLConst::Texture2D, texture_ );
 #endif
 }

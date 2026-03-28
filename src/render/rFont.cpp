@@ -241,8 +241,8 @@ void sr_RenderFontAtlas(void)
         return;
 
     // Use direct GL3 rendering for atlas debug display
-    RenderDisableState(GL_DEPTH_TEST);
-    RenderDisableState(GL_BLEND);  // No blending - show raw texture
+    RenderDisableState(rGLConst::DepthTest);
+    RenderDisableState(rGLConst::Blend);  // No blending - show raw texture
 
     // Use the uber shader with texture enabled
     rShader* shader = rShaderManager::Instance().Get(rShaderManager::SHADER_UBER);
@@ -261,26 +261,26 @@ void sr_RenderFontAtlas(void)
     shader->SetUniformMatrix4("uTexMatrix", glm::value_ptr(identity));
 
     // Bind atlas texture
-    RenderActiveTexture(GL_TEXTURE0);
-    RenderBindTexture(GL_TEXTURE_2D, texId);
+    RenderActiveTexture(rGLConst::Texture0);
+    RenderBindTexture(rGLConst::Texture2D, texId);
 
     // Override swizzle to show raw texture colors
     FontMode mode = stbFont->GetFontMode();
     if (mode == FontMode::SDF || mode == FontMode::LEGACY)
     {
         // Single channel: show as grayscale (R->RGB, 1->A)
-        RenderTexParameter(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_R, GL_RED);
-        RenderTexParameter(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_G, GL_RED);
-        RenderTexParameter(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_B, GL_RED);
-        RenderTexParameter(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_A, GL_ONE);
+        RenderTexParameter(rGLConst::Texture2D, rGLConst::TextureSwizzleR, rGLConst::Red);
+        RenderTexParameter(rGLConst::Texture2D, rGLConst::TextureSwizzleG, rGLConst::Red);
+        RenderTexParameter(rGLConst::Texture2D, rGLConst::TextureSwizzleB, rGLConst::Red);
+        RenderTexParameter(rGLConst::Texture2D, rGLConst::TextureSwizzleA, rGLConst::SwizzleOne);
     }
     else
     {
         // MSDF/MTSDF: show actual colors
-        RenderTexParameter(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_R, GL_RED);
-        RenderTexParameter(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_G, GL_GREEN);
-        RenderTexParameter(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_B, GL_BLUE);
-        RenderTexParameter(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_A, GL_ONE);
+        RenderTexParameter(rGLConst::Texture2D, rGLConst::TextureSwizzleR, rGLConst::Red);
+        RenderTexParameter(rGLConst::Texture2D, rGLConst::TextureSwizzleG, rGLConst::Green);
+        RenderTexParameter(rGLConst::Texture2D, rGLConst::TextureSwizzleB, rGLConst::Blue);
+        RenderTexParameter(rGLConst::Texture2D, rGLConst::TextureSwizzleA, rGLConst::SwizzleOne);
     }
 
     shader->SetUniform("uTexture", 0);
@@ -296,7 +296,7 @@ void sr_RenderFontAtlas(void)
     rRenderQueue::Instance().SubmitQuad(rRenderPhase::HUD, state, v0, v1, v2, v3);
     rRenderQueue::Instance().ExecutePhase(rRenderPhase::HUD);
 
-    RenderEnableState(GL_DEPTH_TEST);
+    RenderEnableState(rGLConst::DepthTest);
 }
 #endif
 
@@ -379,10 +379,10 @@ void rTextField::FlushLine(int len,bool newline){
                 sr_Font.BBox(str, cheight, tCoord(nextx, realTop-cheight), bl, bb, br, bt);
                 if(bt > realTop) { bt = realTop; }
 
-                uint8_t hr = static_cast<uint8_t>(blendColor_.r_ * 255.0f);
-                uint8_t hg = static_cast<uint8_t>(blendColor_.g_ * 255.0f);
-                uint8_t hb = static_cast<uint8_t>(blendColor_.b_ * 255.0f);
-                uint8_t ha = static_cast<uint8_t>(a * blendColor_.a_ * 255.0f);
+                uint8_t hr = rFloatToU8(blendColor_.r_);
+                uint8_t hg = rFloatToU8(blendColor_.g_);
+                uint8_t hb = rFloatToU8(blendColor_.b_);
+                uint8_t ha = rFloatToU8(a * blendColor_.a_);
 
                 rVertex20 h0(bl, bb, 0, hr, hg, hb, ha, 0, 0);
                 rVertex20 h1(br, bb, 0, hr, hg, hb, ha, 0, 0);

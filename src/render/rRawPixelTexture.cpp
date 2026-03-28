@@ -30,7 +30,6 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 #ifndef DEDICATED
 
-#include "rGL.h"
 
 rRawPixelTexture::rRawPixelTexture()
     : textureId_(0)
@@ -80,24 +79,24 @@ bool rRawPixelTexture::LoadFromPixels(const unsigned char* pixels, int width, in
     width_ = width;
     height_ = height;
 
-    RenderBindTexture(GL_TEXTURE_2D, textureId_);
+    RenderBindTexture(rGLConst::Texture2D, textureId_);
 
-    RenderTexParameter(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    RenderTexParameter(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    RenderTexParameter(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    RenderTexParameter(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    RenderTexParameter(rGLConst::Texture2D, rGLConst::TextureMinFilter, rGLConst::Linear);
+    RenderTexParameter(rGLConst::Texture2D, rGLConst::TextureMagFilter, rGLConst::Linear);
+    RenderTexParameter(rGLConst::Texture2D, rGLConst::TextureWrapS, rGLConst::ClampToEdge);
+    RenderTexParameter(rGLConst::Texture2D, rGLConst::TextureWrapT, rGLConst::ClampToEdge);
 
-    GLenum glFormat = ToGL(format);
-    GLenum internalFormat = glFormat;
+    int glFormat = rPixelFormatToInt(format);
+    int internalFormat = glFormat;
 
     // For single-channel formats, use appropriate internal format
     if (format == rPixelFormat::R8 || format == rPixelFormat::L8)
     {
-        internalFormat = GL_RED;
+        internalFormat = rGLConst::Red;
     }
 
-    RenderTexImage2D(GL_TEXTURE_2D, 0, internalFormat, width, height, 0,
-                     glFormat, GL_UNSIGNED_BYTE, pixels);
+    RenderTexImage2D(rGLConst::Texture2D, 0, internalFormat, width, height, 0,
+                     glFormat, rGLConst::UnsignedByte, pixels);
 
     return true;
 }
@@ -106,7 +105,7 @@ void rRawPixelTexture::OnSelect(bool enforce)
 {
     if (textureId_ != 0)
     {
-        RenderBindTexture(GL_TEXTURE_2D, textureId_);
+        RenderBindTexture(rGLConst::Texture2D, textureId_);
     }
 }
 

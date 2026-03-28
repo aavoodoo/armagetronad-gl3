@@ -1869,7 +1869,7 @@ void uAnimationPlayer::Render( tRectangle & drawArea )
          iter != textures_.end(); ++iter )
     {
         (*iter)->Select(true);
-        RenderTexParameter(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        RenderTexParameter(rGLConst::Texture2D, rGLConst::TextureMagFilter, rGLConst::Nearest);
 
         bool end = ( iter+1 == textures_.end() );
         if ( end )

@@ -198,7 +198,7 @@ static void make_screenshot(){
     // Allocate pixel buffer
     auto pixels = std::make_shared<std::vector<unsigned char>>(width * height * channels);
 
-    RenderReadPixels(0, 0, width, height, GL_RGB, GL_UNSIGNED_BYTE, pixels->data());
+    RenderReadPixels(0, 0, width, height, rGLConst::RGB, rGLConst::UnsignedByte, pixels->data());
 
     // Video output: must be synchronous (streaming)
     if (s_videoout)
@@ -1086,7 +1086,7 @@ bool sr_MotionBlurCore( REAL alpha, rTextureRenderTarget & blurTarget )
 
             blurTarget.Select();
 
-            RenderDrawBuffer( GL_FRONT );
+            RenderDrawBuffer( rGLConst::Front );
 
             sr_CheckGLError();
 
@@ -1094,10 +1094,10 @@ bool sr_MotionBlurCore( REAL alpha, rTextureRenderTarget & blurTarget )
             REAL maxu = REAL(sr_screenWidth)/blurTarget.GetWidth();
             REAL maxv = REAL(sr_screenHeight)/blurTarget.GetHeight();
 
-            RenderEnableState(GL_TEXTURE_2D);
+            RenderEnableState(rGLConst::Texture2D);
 
             // blend the last frame and the current frame with the specified alpha value
-            RenderDisableState(GL_DEPTH_TEST);
+            RenderDisableState(rGLConst::DepthTest);
             RenderDepthMask(0);
 
             ProjMatrix();
@@ -1106,19 +1106,19 @@ bool sr_MotionBlurCore( REAL alpha, rTextureRenderTarget & blurTarget )
             IdentityMatrix();
             RenderViewport(0,0,sr_screenWidth, sr_screenHeight);
 
-            RenderTexParameter(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,
-                               GL_NEAREST);
-            RenderTexParameter(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,
-                               GL_NEAREST);
+            RenderTexParameter(rGLConst::Texture2D,rGLConst::TextureMagFilter,
+                               rGLConst::Nearest);
+            RenderTexParameter(rGLConst::Texture2D,rGLConst::TextureMinFilter,
+                               rGLConst::Nearest);
 
-            RenderDisableState(GL_ALPHA_TEST);
-            RenderEnableState(GL_BLEND);
-            RenderBlendFunc(GL_ONE_MINUS_SRC_ALPHA, GL_SRC_ALPHA);
+            RenderDisableState(rGLConst::AlphaTest);
+            RenderEnableState(rGLConst::Blend);
+            RenderBlendFunc(rGLConst::OneMinusSrcAlpha, rGLConst::SrcAlpha);
 
-            RenderDisableState(GL_LIGHTING);
+            RenderDisableState(rGLConst::Lighting);
 
             {
-                uint8_t ca = static_cast<uint8_t>(alpha * 255.0f);
+                uint8_t ca = rFloatToU8(alpha);
                 unsigned int texId = RenderGetBoundTexture2D();
 
                 rVertex20 verts[4] = {
@@ -1138,7 +1138,7 @@ bool sr_MotionBlurCore( REAL alpha, rTextureRenderTarget & blurTarget )
             // clean up
             RenderDepthMask(1);
 
-            RenderDrawBuffer( GL_BACK );
+            RenderDrawBuffer( rGLConst::Back );
         }
 
         blurTarget.Push();

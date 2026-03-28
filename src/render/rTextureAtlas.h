@@ -62,8 +62,8 @@ struct TextureAtlasTraits<glm::u8vec1>
 {
     static constexpr int channels = 1;
 #ifndef DEDICATED
-    static constexpr GLenum format = GL_RED;
-    static constexpr GLenum internalFormat = GL_R8;
+    static constexpr int format = rGLConst::Red;
+    static constexpr int internalFormat = rGLConst::R8;
 #endif
     using float_type = float;
 
@@ -79,8 +79,8 @@ struct TextureAtlasTraits<glm::u8vec3>
 {
     static constexpr int channels = 3;
 #ifndef DEDICATED
-    static constexpr GLenum format = GL_RGB;
-    static constexpr GLenum internalFormat = GL_RGB8;
+    static constexpr int format = rGLConst::RGB;
+    static constexpr int internalFormat = rGLConst::RGB8;
 #endif
     using float_type = glm::vec3;
 
@@ -99,8 +99,8 @@ struct TextureAtlasTraits<glm::u8vec4>
 {
     static constexpr int channels = 4;
 #ifndef DEDICATED
-    static constexpr GLenum format = GL_RGBA;
-    static constexpr GLenum internalFormat = GL_RGBA8;
+    static constexpr int format = rGLConst::RGBA;
+    static constexpr int internalFormat = rGLConst::RGBA8;
 #endif
     using float_type = glm::vec4;
 
@@ -292,12 +292,12 @@ void rTextureAtlas<Pixel, Packer>::createTexture()
         textureId_ = RenderGenTexture();
     }
 
-    RenderBindTexture(GL_TEXTURE_2D, textureId_);
-    RenderPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    RenderBindTexture(rGLConst::Texture2D, textureId_);
+    RenderPixelStorei(rGLConst::UnpackAlignment, 1);
 
-    RenderTexImage2D(GL_TEXTURE_2D, 0, traits::internalFormat,
+    RenderTexImage2D(rGLConst::Texture2D, 0, traits::internalFormat,
                  width_, height_, 0, traits::format,
-                 GL_UNSIGNED_BYTE, data_.data());
+                 rGLConst::UnsignedByte, data_.data());
 
     setupTextureParams();
 
@@ -310,10 +310,10 @@ template <typename Pixel, typename Packer>
 void rTextureAtlas<Pixel, Packer>::setupTextureParams()
 {
 #ifndef DEDICATED
-    RenderTexParameter(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    RenderTexParameter(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    RenderTexParameter(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    RenderTexParameter(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    RenderTexParameter(rGLConst::Texture2D, rGLConst::TextureMinFilter, rGLConst::Linear);
+    RenderTexParameter(rGLConst::Texture2D, rGLConst::TextureMagFilter, rGLConst::Linear);
+    RenderTexParameter(rGLConst::Texture2D, rGLConst::TextureWrapS, rGLConst::ClampToEdge);
+    RenderTexParameter(rGLConst::Texture2D, rGLConst::TextureWrapT, rGLConst::ClampToEdge);
 #endif
 }
 
@@ -321,12 +321,12 @@ template <typename Pixel, typename Packer>
 void rTextureAtlas<Pixel, Packer>::uploadFullTexture()
 {
 #ifndef DEDICATED
-    RenderBindTexture(GL_TEXTURE_2D, textureId_);
-    RenderPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    RenderBindTexture(rGLConst::Texture2D, textureId_);
+    RenderPixelStorei(rGLConst::UnpackAlignment, 1);
 
-    RenderTexImage2D(GL_TEXTURE_2D, 0, traits::internalFormat,
+    RenderTexImage2D(rGLConst::Texture2D, 0, traits::internalFormat,
                  width_, height_, 0, traits::format,
-                 GL_UNSIGNED_BYTE, data_.data());
+                 rGLConst::UnsignedByte, data_.data());
 #endif
 }
 
@@ -401,10 +401,10 @@ void rTextureAtlas<Pixel, Packer>::upload(int x, int y, int w, int h, const Pixe
 
 #ifndef DEDICATED
     // Update GPU texture
-    RenderBindTexture(GL_TEXTURE_2D, textureId_);
-    RenderPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    RenderTexSubImage2D(GL_TEXTURE_2D, 0, x, y, w, h,
-                    traits::format, GL_UNSIGNED_BYTE, pixelData);
+    RenderBindTexture(rGLConst::Texture2D, textureId_);
+    RenderPixelStorei(rGLConst::UnpackAlignment, 1);
+    RenderTexSubImage2D(rGLConst::Texture2D, 0, x, y, w, h,
+                    traits::format, rGLConst::UnsignedByte, pixelData);
     // Flush to ensure glyph data is committed to GPU
     RenderFlush();
 #endif

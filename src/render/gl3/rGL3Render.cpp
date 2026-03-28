@@ -629,7 +629,12 @@ void gl3Renderer::OnContextLost()
     // 5. Release render queue GPU resources
     rRenderQueue::Instance().ReleaseGPU();
 
-    // 6. Mark context as lost
+    // 6. Reset shadow caches
+    boundTexture2D_ = 0;
+    cachedMaxTextureSize_ = 0;
+    cachedViewport_[0] = cachedViewport_[1] = cachedViewport_[2] = cachedViewport_[3] = 0;
+
+    // 7. Mark context as lost
     contextLost_ = true;
 
     con << "Context loss handling complete - UBOs cleaned up, init flags reset.\n";
@@ -1059,9 +1064,11 @@ void gl3Renderer::ColorMask(bool r, bool g, bool b, bool a)
 void gl3Renderer::Viewport(int x, int y, int width, int height)
 {
     End(true);
-    // Direct GL call — multiple code paths (rRenderQueue HUD phase, rBloomRenderer,
-    // rSysdep) call glViewport directly, so the cache would go stale.
     glViewport(x, y, width, height);
+    cachedViewport_[0] = x;
+    cachedViewport_[1] = y;
+    cachedViewport_[2] = width;
+    cachedViewport_[3] = height;
 }
 
 void gl3Renderer::GetViewport(int viewport[4])
@@ -1072,7 +1079,10 @@ void gl3Renderer::GetViewport(int viewport[4])
         return;
     }
 
-    glGetIntegerv(GL_VIEWPORT, viewport);
+    viewport[0] = cachedViewport_[0];
+    viewport[1] = cachedViewport_[1];
+    viewport[2] = cachedViewport_[2];
+    viewport[3] = cachedViewport_[3];
 }
 
 void gl3Renderer::Scissor(int x, int y, int width, int height)
@@ -1531,14 +1541,13 @@ unsigned int gl3Renderer::GetBoundTexture2D()
 
 int gl3Renderer::GetMaxTextureSize()
 {
-    static int cachedMaxSize = 0;
-    if (cachedMaxSize == 0)
+    if (cachedMaxTextureSize_ == 0)
     {
         GLint maxSize = 256;
         glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxSize);
-        cachedMaxSize = maxSize;
+        cachedMaxTextureSize_ = maxSize;
     }
-    return cachedMaxSize;
+    return cachedMaxTextureSize_;
 }
 
 unsigned int gl3Renderer::GenTexture()
@@ -1692,7 +1701,11 @@ void gl3Renderer::WaitFence(void* fence)
     if (fence)
     {
         GLsync sync = reinterpret_cast<GLsync>(fence);
-        glClientWaitSync(sync, GL_SYNC_FLUSH_COMMANDS_BIT, 1000000000ULL); // 1 second timeout
+        GLenum result = glClientWaitSync(sync, GL_SYNC_FLUSH_COMMANDS_BIT, 1000000000ULL);
+        if (result == GL_TIMEOUT_EXPIRED || result == GL_WAIT_FAILED)
+        {
+            tERR_WARN("WaitFence: sync " << (result == GL_TIMEOUT_EXPIRED ? "timed out" : "failed"));
+        }
     }
 }
 
@@ -1706,23 +1719,30 @@ void gl3Renderer::DeleteFence(void* fence)
 
 void gl3Renderer::ReallySetFlag(flag f, bool c)
 {
-    GLenum fl = GL_DEPTH_TEST;
+    // Route through state cache to prevent desync
+    rRenderStateCache& cache = rRenderStateCache::Instance();
     switch (f)
     {
     case ALPHA_BLEND:
-        fl = GL_BLEND;
+        cache.SetBlend(c);
         break;
     case DEPTH_TEST:
-        fl = GL_DEPTH_TEST;
+        cache.SetDepthTest(c);
+        break;
+    case BACKFACE_CULL:
+        cache.SetCullFace(c);
+        break;
+    case Z_OFFSET:
+        if (c) glEnable(GL_POLYGON_OFFSET_FILL);
+        else   glDisable(GL_POLYGON_OFFSET_FILL);
+        break;
+    case ALPHA_TEST:
+    case SMOOTH_SHADE:
+        // No-op in GL3 core profile
         break;
     default:
         break;
     }
-
-    if (c)
-        glEnable(fl);
-    else
-        glDisable(fl);
 }
 
 // Helper methods for code simplification

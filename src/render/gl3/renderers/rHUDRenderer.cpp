@@ -186,10 +186,10 @@ void rResetHUDProjection()
 void rHUDQuad(float x0, float y0, float x1, float y1,
               float r, float g, float b, float a)
 {
-    uint8_t cr = static_cast<uint8_t>(r * 255.0f);
-    uint8_t cg = static_cast<uint8_t>(g * 255.0f);
-    uint8_t cb = static_cast<uint8_t>(b * 255.0f);
-    uint8_t ca = static_cast<uint8_t>(a * 255.0f);
+    uint8_t cr = rFloatToU8(r);
+    uint8_t cg = rFloatToU8(g);
+    uint8_t cb = rFloatToU8(b);
+    uint8_t ca = rFloatToU8(a);
 
     rVertex20 verts[4] = {
         rVertex20(x0, y0, 0, cr, cg, cb, ca, 0, 0),
@@ -209,10 +209,10 @@ void rHUDTexturedQuad(float x0, float y0, float x1, float y1,
                       float u0, float v0, float u1, float v1,
                       float r, float g, float b, float a)
 {
-    uint8_t cr = static_cast<uint8_t>(r * 255.0f);
-    uint8_t cg = static_cast<uint8_t>(g * 255.0f);
-    uint8_t cb = static_cast<uint8_t>(b * 255.0f);
-    uint8_t ca = static_cast<uint8_t>(a * 255.0f);
+    uint8_t cr = rFloatToU8(r);
+    uint8_t cg = rFloatToU8(g);
+    uint8_t cb = rFloatToU8(b);
+    uint8_t ca = rFloatToU8(a);
 
     unsigned int textureId = RenderGetBoundTexture2D();
 
@@ -233,10 +233,10 @@ void rHUDTexturedQuad(float x0, float y0, float x1, float y1,
 void rHUDLine(float x0, float y0, float x1, float y1,
               float r, float g, float b, float a)
 {
-    uint8_t cr = static_cast<uint8_t>(r * 255.0f);
-    uint8_t cg = static_cast<uint8_t>(g * 255.0f);
-    uint8_t cb = static_cast<uint8_t>(b * 255.0f);
-    uint8_t ca = static_cast<uint8_t>(a * 255.0f);
+    uint8_t cr = rFloatToU8(r);
+    uint8_t cg = rFloatToU8(g);
+    uint8_t cb = rFloatToU8(b);
+    uint8_t ca = rFloatToU8(a);
 
     rVertex20 verts[2] = {
         rVertex20(x0, y0, 0, cr, cg, cb, ca, 0, 0),

@@ -402,6 +402,12 @@ private:
     // Shadow-cached bound texture (avoids glGetIntegerv per query)
     unsigned int boundTexture2D_ = 0;
 
+    // Shadow-cached viewport (avoids glGetIntegerv per query)
+    int cachedViewport_[4] = {0, 0, 0, 0};
+
+    // Cached max texture size (reset on context loss)
+    int cachedMaxTextureSize_ = 0;
+
     // Render context for shader effects
     rRenderContext renderContext_ = rRenderContext::Unknown;
 

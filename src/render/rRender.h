@@ -29,15 +29,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #define ArmageTron_RENDER_H
 
 #include "defs.h"
-#include "rGL.h"
 #include "rRenderEnums.h"
-#include "gl3/rRenderEnumsGL.h"
-
-#ifndef DONTDOIT
-#define glBegin        #error glBegin disabled
-#define glEnd          #error glEnd   disabled
-#define glMatrixMode   #error glEnd   disabled
-#endif
 
 class rRenderer{
 public:
@@ -612,39 +604,39 @@ inline void RenderAlphaFunc(int func, REAL ref){
 // Enum-based overloads (for type-safe, backend-neutral calls)
 #ifndef DEDICATED
 inline void RenderEnableState(rCapability capability){
-    renderer->EnableState(ToGL(capability));
+    renderer->EnableState(rCapabilityToInt(capability));
 }
 
 inline void RenderDisableState(rCapability capability){
-    renderer->DisableState(ToGL(capability));
+    renderer->DisableState(rCapabilityToInt(capability));
 }
 
 inline void RenderBlendFunc(rBlendFactor sfactor, rBlendFactor dfactor){
-    renderer->BlendFunc(ToGL(sfactor), ToGL(dfactor));
+    renderer->BlendFunc(rBlendFactorToInt(sfactor), rBlendFactorToInt(dfactor));
 }
 
 inline void RenderDepthFunc(rCompareFunc func){
-    renderer->DepthFunc(ToGL(func));
+    renderer->DepthFunc(rCompareFuncToInt(func));
 }
 
 inline void RenderAlphaFunc(rCompareFunc func, REAL ref){
-    renderer->AlphaFunc(ToGL(func), ref);
+    renderer->AlphaFunc(rCompareFuncToInt(func), ref);
 }
 
 inline void RenderFrontFace(rFrontFace face){
-    renderer->FrontFace(ToGL(face));
+    renderer->FrontFace(rFrontFaceToInt(face));
 }
 
 inline void RenderMaterial(rMaterialFace face, rMaterialProperty pname, const REAL* params){
-    renderer->Material(ToGL(face), ToGL(pname), params);
+    renderer->Material(rMaterialFaceToInt(face), rMaterialPropertyToInt(pname), params);
 }
 
 inline void RenderLight(int light, rLightParam pname, const REAL* params){
-    renderer->Light(light, ToGL(pname), params);
+    renderer->Light(light, rLightParamToInt(pname), params);
 }
 
 inline bool RenderIsEnabled(rCapability capability){
-    return renderer->IsEnabled(ToGL(capability));
+    return renderer->IsEnabled(rCapabilityToInt(capability));
 }
 
 // Helper functions for clip planes
@@ -670,7 +662,7 @@ inline void RenderDisableClipPlane(int index){
 }
 
 inline void RenderHint(rHintTarget target, rHintMode mode){
-    renderer->Hint(ToGL(target), ToGL(mode));
+    renderer->Hint(rHintTargetToInt(target), rHintModeToInt(mode));
 }
 
 #endif // DEDICATED
