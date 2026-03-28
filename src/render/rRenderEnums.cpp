@@ -25,7 +25,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 */
 
-#include "rRenderEnums.h"
+#include "gl3/rRenderEnumsGL.h"
 
 #ifndef DEDICATED
 

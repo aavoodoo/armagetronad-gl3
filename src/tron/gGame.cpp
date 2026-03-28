@@ -1407,7 +1407,6 @@ void RenderAllViewports(eGrid *grid){
 
         }
 
-        // glDisable( GL_FOG );
     }
 
     // render the console and scores so it appears behind the global HUD

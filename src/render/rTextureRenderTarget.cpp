@@ -26,6 +26,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 */
 
 #include "rTextureRenderTarget.h"
+#include "rRender.h"
 
 // implementation
 #include "rScreen.h"
@@ -75,46 +76,38 @@ rTextureRenderTarget::rTextureRenderTarget( int width, int height )
     height_ = height;
     previous = 0;
 
-#ifdef GLEW_EXT_framebuffer_object
-    if ( GLEW_EXT_framebuffer_object )
     {
         Push();
         sr_CheckGLError();
 
-        // generate texture
-        glBindTexture( GL_TEXTURE_2D, texture_ );
+        // generate and bind texture
+        RenderBindTexture( GL_TEXTURE_2D, texture_ );
         sr_CheckGLError();
 
         // make texture
-        glTexImage2D( GL_TEXTURE_2D, 0, GL_RGB8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL );
+        RenderTexImage2D( GL_TEXTURE_2D, 0, GL_RGB8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL );
         sr_CheckGLError();
 
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP);
+        RenderTexParameter(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        RenderTexParameter(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        RenderTexParameter(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        RenderTexParameter(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 
-        glFramebufferTexture2DEXT( GL_FRAMEBUFFER_EXT, GL_COLOR_ATTACHMENT0_EXT, GL_TEXTURE_2D, texture_, 0 );
+        RenderFramebufferTexture2D( GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture_, 0 );
         sr_CheckGLError();
 
-        glBindRenderbufferEXT( GL_RENDERBUFFER_EXT, depthBuffer_ );
+        RenderBindRenderbuffer( depthBuffer_ );
         sr_CheckGLError();
 
-        glRenderbufferStorageEXT( GL_RENDERBUFFER_EXT, GL_DEPTH_COMPONENT32, width, height );
+        RenderRenderbufferStorage( GL_DEPTH_COMPONENT32, width, height );
         sr_CheckGLError();
 
-        glFramebufferRenderbufferEXT( GL_FRAMEBUFFER_EXT, GL_DEPTH_ATTACHMENT_EXT, GL_RENDERBUFFER_EXT, depthBuffer_ );
+        RenderFramebufferRenderbuffer( GL_DEPTH_ATTACHMENT, depthBuffer_ );
         sr_CheckGLError();
 
-        GLenum status = glCheckFramebufferStatusEXT( GL_FRAMEBUFFER_EXT);
-        switch ( status )
+        if ( !RenderCheckFramebufferStatus() )
         {
-        case GL_FRAMEBUFFER_COMPLETE_EXT:
-            break;
-        case GL_FRAMEBUFFER_UNSUPPORTED_EXT:
             throw rExceptionGLEW( "Unsupported frame buffer operation" );
-        default:
-            tASSERT( 0 );
         }
 
         sr_CheckGLError();
@@ -123,9 +116,6 @@ rTextureRenderTarget::rTextureRenderTarget( int width, int height )
 
         return;
     }
-#endif // GLEW_EXT_framebuffer_object
-
-    throw rExceptionGLEW( "frame buffer extension not supported" );
 #endif
 }
 
@@ -135,13 +125,11 @@ void rTextureRenderTarget::Push()
     previous = anchor;
     anchor = this;
 
-#ifdef GLEW_EXT_framebuffer_object
     sr_CheckGLError();
 
-    glBindFramebufferEXT( GL_FRAMEBUFFER_EXT, frameBuffer_ );
+    RenderBindFramebuffer( frameBuffer_ );
 
     sr_CheckGLError();
-#endif
 #endif
 }
 
@@ -158,16 +146,14 @@ void rTextureRenderTarget::Pop()
 
 void rTextureRenderTarget::Restore()
 {
-#ifdef GLEW_EXT_framebuffer_object
     sr_CheckGLError();
-    glBindFramebufferEXT( GL_FRAMEBUFFER_EXT, anchor ? anchor->frameBuffer_ : 0 );
+    RenderBindFramebuffer( anchor ? anchor->frameBuffer_ : 0 );
     sr_CheckGLError();
-#endif
 }
 
 void rTextureRenderTarget::OnSelect(bool)
 {
 #ifndef DEDICATED
-    glBindTexture( GL_TEXTURE_2D, texture_ );
+    RenderBindTexture( GL_TEXTURE_2D, texture_ );
 #endif
 }

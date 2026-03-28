@@ -251,8 +251,7 @@ rRenderStateKey rGradient::GetRenderStateKey(rBlendMode blendMode) {
         m_tex.Select();
 
         // Query the bound texture ID
-        GLint textureId = 0;
-        glGetIntegerv(GL_TEXTURE_BINDING_2D, &textureId);
+        unsigned int textureId = RenderGetBoundTexture2D();
 
         // Create textured state
         key = rRenderStateKey::Textured(textureId, blendMode);

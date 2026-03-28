@@ -157,7 +157,7 @@ librender_a_SOURCES=${render_extra} render/rConsole.cpp render/rConsoleGraph.cpp
 	render/rFontAtlas.h \
 	render/gl3/fonts/rMSDF.h render/gl3/fonts/rMSDF.cpp \
 	render/gl3/rMSDFShader.h \
-	render/gl3/rMatrixStack.h render/gl3/rMatrixStack.cpp \
+	render/rMatrixStack.h render/rMatrixStack.cpp \
 	render/gl3/rShader.h render/gl3/rShader.cpp \
 	render/gl3/rBufferManager.h render/gl3/rBufferManager.cpp \
 	render/gl3/rGL3Render.h render/gl3/rGL3Render.cpp \
@@ -177,13 +177,13 @@ librender_a_SOURCES=${render_extra} render/rConsole.cpp render/rConsoleGraph.cpp
 	render/gl3/utilities/rRenderStateCache.h render/gl3/utilities/rRenderStateCache.cpp \
 	render/gl3/utilities/rStreamBuffer.h render/gl3/utilities/rStreamBuffer.cpp \
 	render/gl3/rUberShader.h \
-	render/gl3/utilities/rRenderStats.h render/gl3/utilities/rRenderStats.cpp \
+	render/rRenderStats.h render/rRenderStats.cpp \
 	render/gl3/renderers/rSkyFloorRenderer.h render/gl3/renderers/rSkyFloorRenderer.cpp \
 	render/gl3/renderers/rZoneRenderer.h render/gl3/renderers/rZoneRenderer.cpp \
 	render/gl3/renderers/rEffectsRenderer.h render/gl3/renderers/rEffectsRenderer.cpp \
 	render/gl3/renderers/rCycleRenderer.h render/gl3/renderers/rCycleRenderer.cpp \
 	render/gl3/renderers/rHUDRenderer.h render/gl3/renderers/rHUDRenderer.cpp \
-	render/gl3/rFrameLifecycle.h render/gl3/rFrameLifecycle.cpp \
+	render/rFrameLifecycle.h render/rFrameLifecycle.cpp \
 	render/gl3/renderers/rBloomRenderer.h render/gl3/renderers/rBloomRenderer.cpp \
 	render/gl3/rBloomShader.h
 

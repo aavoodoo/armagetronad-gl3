@@ -301,8 +301,7 @@ void gWallRim_FlushBatch(rITexture* defaultTexture)
 
         gWallRim_mp[i]->Select();
 
-        GLint texId = 0;
-        glGetIntegerv(GL_TEXTURE_BINDING_2D, &texId);
+        unsigned int texId = RenderGetBoundTexture2D();
 
         rRenderStateKey state = rRenderStateKey::Textured(texId, rBlendMode::Alpha);
         rRenderQueue::Instance().Submit(rRenderPhase::OpaqueDynamic, state,
@@ -314,8 +313,7 @@ void gWallRim_FlushBatch(rITexture* defaultTexture)
     {
         defaultTexture->Select();
 
-        GLint texId = 0;
-        glGetIntegerv(GL_TEXTURE_BINDING_2D, &texId);
+        unsigned int texId = RenderGetBoundTexture2D();
 
         // Find max absolute texcoord across all default rim wall vertices
         float maxTC = 1.0f;
@@ -1205,7 +1203,6 @@ inline bool upperlinecolor(REAL r,REAL g,REAL b, REAL a){
           return false;
           Color(r,g,b,upperline_alpha);
         */
-        //glDisable(GL_TEXTURE);
         Color(r,g,b,a);
     }
 

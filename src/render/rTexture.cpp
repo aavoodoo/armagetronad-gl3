@@ -648,8 +648,8 @@ static bool sr_IsPowerOfTwo( int i )
 static int sr_GetMaxTextureSizeCore()
 {
     // guaranteed supported size
-    GLint maxSize = 64;
-    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxSize);
+    int maxSize = RenderGetMaxTextureSize();
+    if (maxSize < 64) maxSize = 64;
     return maxSize;
 }
 
@@ -683,13 +683,13 @@ void rISurfaceTexture::Upload( rSurface const & surface )
     ProcessImage(tex);
 
     if(repx_)
-        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_REPEAT);
+        RenderTexParameter(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_REPEAT);
     else
-        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
+        RenderTexParameter(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
     if(repy_)
-        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_REPEAT);
+        RenderTexParameter(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_REPEAT);
     else
-        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+        RenderTexParameter(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
 
     int format;
     if (sr_texturesTruecolor)
@@ -721,9 +721,9 @@ void rISurfaceTexture::Upload( rSurface const & surface )
         }
 
         // no power of two, use modern mipmap generation
-        glTexImage2D(GL_TEXTURE_2D, 0, format, tex->w, tex->h, 0,
-                     texformat, GL_UNSIGNED_BYTE, tex->pixels);
-        glGenerateMipmap(GL_TEXTURE_2D);
+        RenderTexImage2D(GL_TEXTURE_2D, 0, format, tex->w, tex->h, 0,
+                         texformat, GL_UNSIGNED_BYTE, tex->pixels);
+        RenderGenerateMipmap(GL_TEXTURE_2D);
     }
     else
     {
@@ -745,18 +745,17 @@ void rISurfaceTexture::Upload( rSurface const & surface )
             if( !sizeOK && tex->w <= sr_GetMaxTextureSize() && tex->h <= sr_GetMaxTextureSize() )
             {
                 // so far, so good; check via proxy
-                glTexImage2D(GL_PROXY_TEXTURE_2D,level,format,tex->w,tex->h,0,
-                             texformat,GL_UNSIGNED_BYTE,tex->pixels);
-                GLint width;
-                glGetTexLevelParameteriv(GL_PROXY_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &width);
+                RenderTexImage2D(GL_PROXY_TEXTURE_2D,level,format,tex->w,tex->h,0,
+                                 texformat,GL_UNSIGNED_BYTE,tex->pixels);
+                int width = RenderGetTexLevelParameteriv(GL_PROXY_TEXTURE_2D, 0, GL_TEXTURE_WIDTH);
                 sizeOK = ( width != 0 );
             }
 
             if( sizeOK )
             {
                 // upload and increase level
-                glTexImage2D(GL_TEXTURE_2D,level,format,tex->w,tex->h,0,
-                             texformat,GL_UNSIGNED_BYTE,tex->pixels);
+                RenderTexImage2D(GL_TEXTURE_2D,level,format,tex->w,tex->h,0,
+                                 texformat,GL_UNSIGNED_BYTE,tex->pixels);
                 level++;
             }
 
@@ -814,7 +813,6 @@ void rISurfaceTexture::OnSelect( bool enforce )
                     OnSelectCore();
                 }
 
-                //glEnable(GL_TEXTURE);
                 RenderEnableState(GL_TEXTURE_2D);
 
                 RenderTexParameter(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,

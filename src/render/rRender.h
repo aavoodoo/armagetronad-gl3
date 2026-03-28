@@ -31,6 +31,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "defs.h"
 #include "rGL.h"
 #include "rRenderEnums.h"
+#include "gl3/rRenderEnumsGL.h"
 
 #ifndef DONTDOIT
 #define glBegin        #error glBegin disabled
@@ -167,6 +168,10 @@ public:
 
     // Clip planes (S7B.4)
     virtual void ClipPlane(int /*plane*/, const double* /*equation*/) {}
+    //! Index-based clip plane (0-5), no GL constants needed
+    virtual void SetClipPlane(int /*index*/, const double* /*equation*/) {}
+    virtual void EnableClipPlane(int /*index*/) {}
+    virtual void DisableClipPlane(int /*index*/) {}
 
     // Hints (S7B.4)
     virtual void Hint(int /*target*/, int /*mode*/) {}
@@ -178,6 +183,48 @@ public:
     virtual void TexParameter(int /*target*/, int /*pname*/, int /*param*/) {}
     virtual void BindTexture(int /*target*/, unsigned int /*texture*/) {}
     virtual void ActiveTexture(int /*texture*/) {}
+
+    // Texture lifecycle (S9.1) - abstract texture creation/upload
+    virtual unsigned int GetBoundTexture2D() { return 0; }
+    virtual int GetMaxTextureSize() { return 256; }
+    virtual unsigned int GenTexture() { return 0; }
+    virtual void DeleteTexture(unsigned int /*texture*/) {}
+    virtual void TexImage2D(int /*target*/, int /*level*/, int /*internalFormat*/,
+                            int /*width*/, int /*height*/, int /*border*/,
+                            int /*format*/, int /*type*/, const void* /*data*/) {}
+    virtual void TexSubImage2D(int /*target*/, int /*level*/,
+                               int /*xoffset*/, int /*yoffset*/,
+                               int /*width*/, int /*height*/,
+                               int /*format*/, int /*type*/, const void* /*data*/) {}
+    virtual void GenerateMipmap(int /*target*/) {}
+    virtual void PixelStorei(int /*pname*/, int /*param*/) {}
+    virtual int GetTexLevelParameteriv(int /*target*/, int /*level*/, int /*pname*/) { return 0; }
+
+    // System operations (S10.0) - GPU sync, queries, screenshots
+    virtual void Finish() {}
+    virtual void Flush() {}
+    virtual void ReadPixels(int /*x*/, int /*y*/, int /*width*/, int /*height*/,
+                            int /*format*/, int /*type*/, void* /*data*/) {}
+    virtual const char* GetRendererString(int /*name*/) { return ""; }
+    virtual void DrawBuffer(int /*mode*/) {}
+
+    // Framebuffer objects (S11.0)
+    virtual unsigned int GenFramebuffer() { return 0; }
+    virtual void DeleteFramebuffer(unsigned int /*fb*/) {}
+    virtual void BindFramebuffer(unsigned int /*fb*/) {}
+    virtual void FramebufferTexture2D(unsigned int /*attachment*/, unsigned int /*texTarget*/,
+                                      unsigned int /*texture*/, int /*level*/) {}
+    virtual unsigned int GenRenderbuffer() { return 0; }
+    virtual void DeleteRenderbuffer(unsigned int /*rb*/) {}
+    virtual void BindRenderbuffer(unsigned int /*rb*/) {}
+    virtual void RenderbufferStorage(int /*internalFormat*/, int /*width*/, int /*height*/) {}
+    virtual void FramebufferRenderbuffer(unsigned int /*attachment*/, unsigned int /*rb*/) {}
+    virtual bool CheckFramebufferStatus() { return true; }
+
+    // Fence sync (S12.0)
+    virtual void* CreateFence() { return nullptr; }
+    virtual void WaitFence(void* /*fence*/) {}
+    virtual void DeleteFence(void* /*fence*/) {}
 
     typedef enum {BACKFACE_CULL=0, ALPHA_BLEND, ALPHA_TEST, DEPTH_TEST,
                   SMOOTH_SHADE, Z_OFFSET,
@@ -624,20 +671,20 @@ inline bool RenderIsEnabled(rCapability capability){
 const int RENDER_MAX_CLIP_PLANES = 6;
 
 inline void RenderClipPlane(int index, const double* equation){
-    if (index >= 0 && index < RENDER_MAX_CLIP_PLANES && equation != nullptr) {
-        renderer->ClipPlane(GL_CLIP_PLANE0 + index, equation);
+    if (renderer && index >= 0 && index < RENDER_MAX_CLIP_PLANES && equation != nullptr) {
+        renderer->SetClipPlane(index, equation);
     }
 }
 
 inline void RenderEnableClipPlane(int index){
-    if (index >= 0 && index < RENDER_MAX_CLIP_PLANES) {
-        renderer->EnableState(GL_CLIP_PLANE0 + index);
+    if (renderer && index >= 0 && index < RENDER_MAX_CLIP_PLANES) {
+        renderer->EnableClipPlane(index);
     }
 }
 
 inline void RenderDisableClipPlane(int index){
-    if (index >= 0 && index < RENDER_MAX_CLIP_PLANES) {
-        renderer->DisableState(GL_CLIP_PLANE0 + index);
+    if (renderer && index >= 0 && index < RENDER_MAX_CLIP_PLANES) {
+        renderer->DisableClipPlane(index);
     }
 }
 
@@ -658,6 +705,125 @@ inline void RenderBindTexture(int target, unsigned int texture){
 
 inline void RenderActiveTexture(int texture){
     renderer->ActiveTexture(texture);
+}
+
+// Texture lifecycle wrappers (S9.1)
+inline unsigned int RenderGetBoundTexture2D(){
+    return renderer ? renderer->GetBoundTexture2D() : 0;
+}
+
+inline int RenderGetMaxTextureSize(){
+    return renderer ? renderer->GetMaxTextureSize() : 256;
+}
+
+inline unsigned int RenderGenTexture(){
+    return renderer ? renderer->GenTexture() : 0;
+}
+
+inline void RenderDeleteTexture(unsigned int texture){
+    if (renderer) renderer->DeleteTexture(texture);
+}
+
+inline void RenderTexImage2D(int target, int level, int internalFormat,
+                             int width, int height, int border,
+                             int format, int type, const void* data){
+    if (renderer) renderer->TexImage2D(target, level, internalFormat, width, height, border, format, type, data);
+}
+
+inline void RenderTexSubImage2D(int target, int level,
+                                int xoffset, int yoffset,
+                                int width, int height,
+                                int format, int type, const void* data){
+    if (renderer) renderer->TexSubImage2D(target, level, xoffset, yoffset, width, height, format, type, data);
+}
+
+inline void RenderGenerateMipmap(int target){
+    if (renderer) renderer->GenerateMipmap(target);
+}
+
+inline void RenderPixelStorei(int pname, int param){
+    if (renderer) renderer->PixelStorei(pname, param);
+}
+
+inline int RenderGetTexLevelParameteriv(int target, int level, int pname){
+    return renderer ? renderer->GetTexLevelParameteriv(target, level, pname) : 0;
+}
+
+// System operation wrappers (S10.0)
+inline void RenderFinish(){
+    if (renderer) renderer->Finish();
+}
+
+inline void RenderFlush(){
+    if (renderer) renderer->Flush();
+}
+
+inline void RenderReadPixels(int x, int y, int width, int height,
+                             int format, int type, void* data){
+    if (renderer) renderer->ReadPixels(x, y, width, height, format, type, data);
+}
+
+inline const char* RenderGetRendererString(int name){
+    return renderer ? renderer->GetRendererString(name) : "";
+}
+
+inline void RenderDrawBuffer(int mode){
+    if (renderer) renderer->DrawBuffer(mode);
+}
+
+// Framebuffer object wrappers (S11.0)
+inline unsigned int RenderGenFramebuffer(){
+    return renderer ? renderer->GenFramebuffer() : 0;
+}
+
+inline void RenderDeleteFramebuffer(unsigned int fb){
+    if (renderer) renderer->DeleteFramebuffer(fb);
+}
+
+inline void RenderBindFramebuffer(unsigned int fb){
+    if (renderer) renderer->BindFramebuffer(fb);
+}
+
+inline void RenderFramebufferTexture2D(unsigned int attachment, unsigned int texTarget,
+                                       unsigned int texture, int level){
+    if (renderer) renderer->FramebufferTexture2D(attachment, texTarget, texture, level);
+}
+
+inline unsigned int RenderGenRenderbuffer(){
+    return renderer ? renderer->GenRenderbuffer() : 0;
+}
+
+inline void RenderDeleteRenderbuffer(unsigned int rb){
+    if (renderer) renderer->DeleteRenderbuffer(rb);
+}
+
+inline void RenderBindRenderbuffer(unsigned int rb){
+    if (renderer) renderer->BindRenderbuffer(rb);
+}
+
+inline void RenderRenderbufferStorage(int internalFormat, int width, int height){
+    if (renderer) renderer->RenderbufferStorage(internalFormat, width, height);
+}
+
+inline void RenderFramebufferRenderbuffer(unsigned int attachment, unsigned int rb){
+    if (renderer) renderer->FramebufferRenderbuffer(attachment, rb);
+}
+
+inline bool RenderCheckFramebufferStatus(){
+    return renderer ? renderer->CheckFramebufferStatus() : false;
+}
+
+// Fence sync wrappers (S12.0)
+inline void* RenderCreateFence(){
+    return renderer ? renderer->CreateFence() : nullptr;
+}
+
+inline void RenderWaitFence(void* fence){
+    if (renderer) renderer->WaitFence(fence);
+}
+
+inline void RenderDeleteFence(void* fence){
+    if (renderer) renderer->DeleteFence(fence);
 }
 
 void sr_RendererCleanup();

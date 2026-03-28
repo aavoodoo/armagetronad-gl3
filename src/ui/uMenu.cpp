@@ -403,7 +403,6 @@ void uMenu::OnEnter(){
                               title,sr_fontMenuTitle,0);
 
                 RenderDisableState(rCapability::Texture2D);
-                //glDisable(GL_TEXTURE);
                 Color(1,.2,.2,.5);
                 if (YPos(0)<menuBot+smallborder && (int(tSysTimeFloat()))%2)
                     arrow(.9,menuBot+.1,-1,.05);
@@ -1883,8 +1882,7 @@ void uAnimationPlayer::Render( tRectangle & drawArea )
         }
 
         // Get texture ID for batch rendering
-        GLint textureId = 0;
-        glGetIntegerv(GL_TEXTURE_BINDING_2D, &textureId);
+        unsigned int textureId = RenderGetBoundTexture2D();
 
         // Create textured quad for animation frame
         std::vector<rVertex20> animVerts;
@@ -1999,8 +1997,7 @@ bool uMenu::Message(const tOutput& message, const tOutput& interpretation, REAL 
                     background.Select();
 
                     // Batch render background quad
-                    GLint textureId = 0;
-                    glGetIntegerv(GL_TEXTURE_BINDING_2D, &textureId);
+                    unsigned int textureId = RenderGetBoundTexture2D();
 
                     std::vector<rVertex20> bgVerts;
                     bgVerts.reserve(6);

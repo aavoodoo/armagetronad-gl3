@@ -31,6 +31,9 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 #include "rRender.h"
 #include "rGL.h"
+#include "rVertex.h"
+#include "rRenderQueue.h"
+#include "rRenderBucket.h"
 #include "tConfiguration.h"
 
 //=============================================================================
@@ -183,55 +186,74 @@ void rResetHUDProjection()
 void rHUDQuad(float x0, float y0, float x1, float y1,
               float r, float g, float b, float a)
 {
-    RenderDisableState(GL_TEXTURE_2D);
-    Color(r, g, b, a);
+    RenderEnd(true);
 
-    BeginQuads();
-    Vertex(x0, y0);
-    Vertex(x1, y0);
-    Vertex(x1, y1);
-    Vertex(x0, y1);
-    RenderEnd();
+    uint8_t cr = static_cast<uint8_t>(r * 255.0f);
+    uint8_t cg = static_cast<uint8_t>(g * 255.0f);
+    uint8_t cb = static_cast<uint8_t>(b * 255.0f);
+    uint8_t ca = static_cast<uint8_t>(a * 255.0f);
+
+    rVertex20 verts[4] = {
+        rVertex20(x0, y0, 0, cr, cg, cb, ca, 0, 0),
+        rVertex20(x1, y0, 0, cr, cg, cb, ca, 0, 0),
+        rVertex20(x1, y1, 0, cr, cg, cb, ca, 0, 0),
+        rVertex20(x0, y1, 0, cr, cg, cb, ca, 0, 0)
+    };
+    rRemapVerticesToFullscreen(verts, 4);
+
+    rRenderStateKey state = rRenderStateKey::Colored(rBlendMode::Alpha);
+    rRenderQueue::Instance().SubmitQuad(rRenderPhase::HUD, state, verts[0], verts[1], verts[2], verts[3]);
 
     sg_hudStats.quadsSubmitted++;
-    sg_hudStats.drawCalls++;
 }
 
 void rHUDTexturedQuad(float x0, float y0, float x1, float y1,
                       float u0, float v0, float u1, float v1,
                       float r, float g, float b, float a)
 {
-    RenderEnableState(GL_TEXTURE_2D);
-    Color(r, g, b, a);
+    RenderEnd(true);
 
-    BeginQuads();
-    TexCoord(u0, v0);
-    Vertex(x0, y0);
-    TexCoord(u1, v0);
-    Vertex(x1, y0);
-    TexCoord(u1, v1);
-    Vertex(x1, y1);
-    TexCoord(u0, v1);
-    Vertex(x0, y1);
-    RenderEnd();
+    uint8_t cr = static_cast<uint8_t>(r * 255.0f);
+    uint8_t cg = static_cast<uint8_t>(g * 255.0f);
+    uint8_t cb = static_cast<uint8_t>(b * 255.0f);
+    uint8_t ca = static_cast<uint8_t>(a * 255.0f);
+
+    unsigned int textureId = RenderGetBoundTexture2D();
+
+    rVertex20 verts[4] = {
+        rVertex20(x0, y0, 0, cr, cg, cb, ca, u0, v0),
+        rVertex20(x1, y0, 0, cr, cg, cb, ca, u1, v0),
+        rVertex20(x1, y1, 0, cr, cg, cb, ca, u1, v1),
+        rVertex20(x0, y1, 0, cr, cg, cb, ca, u0, v1)
+    };
+    rRemapVerticesToFullscreen(verts, 4);
+
+    rRenderStateKey state = rRenderStateKey::HUD(textureId, rBlendMode::Alpha);
+    rRenderQueue::Instance().SubmitQuad(rRenderPhase::HUD, state, verts[0], verts[1], verts[2], verts[3]);
 
     sg_hudStats.quadsSubmitted++;
-    sg_hudStats.drawCalls++;
 }
 
 void rHUDLine(float x0, float y0, float x1, float y1,
               float r, float g, float b, float a)
 {
-    RenderDisableState(GL_TEXTURE_2D);
-    Color(r, g, b, a);
+    RenderEnd(true);
 
-    BeginLines();
-    Vertex(x0, y0);
-    Vertex(x1, y1);
-    RenderEnd();
+    uint8_t cr = static_cast<uint8_t>(r * 255.0f);
+    uint8_t cg = static_cast<uint8_t>(g * 255.0f);
+    uint8_t cb = static_cast<uint8_t>(b * 255.0f);
+    uint8_t ca = static_cast<uint8_t>(a * 255.0f);
+
+    rVertex20 verts[2] = {
+        rVertex20(x0, y0, 0, cr, cg, cb, ca, 0, 0),
+        rVertex20(x1, y1, 0, cr, cg, cb, ca, 0, 0)
+    };
+    rRemapVerticesToFullscreen(verts, 2);
+
+    rRenderStateKey state = rRenderStateKey::Colored(rBlendMode::Alpha);
+    rRenderQueue::Instance().SubmitLines(rRenderPhase::HUD, state, verts, 2);
 
     sg_hudStats.linesSubmitted++;
-    sg_hudStats.drawCalls++;
 }
 
 //=============================================================================

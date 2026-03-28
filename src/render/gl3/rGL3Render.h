@@ -273,11 +273,56 @@ public:
 
     // Clip planes
     virtual void ClipPlane(int plane, const double* equation) override;
+    virtual void SetClipPlane(int index, const double* equation) override;
+    virtual void EnableClipPlane(int index) override;
+    virtual void DisableClipPlane(int index) override;
 
     // Texture operations
     virtual void TexParameter(int target, int pname, int param) override;
     virtual void BindTexture(int target, unsigned int texture) override;
     virtual void ActiveTexture(int texture) override;
+
+    // Texture lifecycle
+    virtual unsigned int GetBoundTexture2D() override;
+    virtual int GetMaxTextureSize() override;
+    virtual unsigned int GenTexture() override;
+    virtual void DeleteTexture(unsigned int texture) override;
+    virtual void TexImage2D(int target, int level, int internalFormat,
+                            int width, int height, int border,
+                            int format, int type, const void* data) override;
+    virtual void TexSubImage2D(int target, int level,
+                               int xoffset, int yoffset,
+                               int width, int height,
+                               int format, int type, const void* data) override;
+    virtual void GenerateMipmap(int target) override;
+    virtual void PixelStorei(int pname, int param) override;
+    virtual int GetTexLevelParameteriv(int target, int level, int pname) override;
+
+    // System operations
+    virtual void Finish() override;
+    virtual void Flush() override;
+    virtual void ReadPixels(int x, int y, int width, int height,
+                            int format, int type, void* data) override;
+    virtual const char* GetRendererString(int name) override;
+    virtual void DrawBuffer(int mode) override;
+
+    // Framebuffer objects
+    virtual unsigned int GenFramebuffer() override;
+    virtual void DeleteFramebuffer(unsigned int fb) override;
+    virtual void BindFramebuffer(unsigned int fb) override;
+    virtual void FramebufferTexture2D(unsigned int attachment, unsigned int texTarget,
+                                      unsigned int texture, int level) override;
+    virtual unsigned int GenRenderbuffer() override;
+    virtual void DeleteRenderbuffer(unsigned int rb) override;
+    virtual void BindRenderbuffer(unsigned int rb) override;
+    virtual void RenderbufferStorage(int internalFormat, int width, int height) override;
+    virtual void FramebufferRenderbuffer(unsigned int attachment, unsigned int rb) override;
+    virtual bool CheckFramebufferStatus() override;
+
+    // Fence sync
+    virtual void* CreateFence() override;
+    virtual void WaitFence(void* fence) override;
+    virtual void DeleteFence(void* fence) override;
 
     // Flag management
     virtual void ReallySetFlag(flag f, bool c) override;

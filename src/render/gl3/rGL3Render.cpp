@@ -1510,6 +1510,35 @@ void gl3Renderer::ClipPlane(int plane, const double* equation)
     MarkUniformsDirty(DIRTY_CLIP_PLANES);
 }
 
+void gl3Renderer::SetClipPlane(int index, const double* equation)
+{
+    if (index < 0 || index >= GL3_MAX_CLIP_PLANES || !equation)
+        return;
+    clipPlanes_[index].equation[0] = static_cast<float>(equation[0]);
+    clipPlanes_[index].equation[1] = static_cast<float>(equation[1]);
+    clipPlanes_[index].equation[2] = static_cast<float>(equation[2]);
+    clipPlanes_[index].equation[3] = static_cast<float>(equation[3]);
+    MarkUniformsDirty(DIRTY_CLIP_PLANES);
+}
+
+void gl3Renderer::EnableClipPlane(int index)
+{
+    if (index >= 0 && index < GL3_MAX_CLIP_PLANES)
+    {
+        clipPlanes_[index].enabled = true;
+        MarkUniformsDirty(DIRTY_CLIP_PLANES);
+    }
+}
+
+void gl3Renderer::DisableClipPlane(int index)
+{
+    if (index >= 0 && index < GL3_MAX_CLIP_PLANES)
+    {
+        clipPlanes_[index].enabled = false;
+        MarkUniformsDirty(DIRTY_CLIP_PLANES);
+    }
+}
+
 // Texture operations
 void gl3Renderer::TexParameter(int target, int pname, int param)
 {
@@ -1524,6 +1553,187 @@ void gl3Renderer::BindTexture(int target, unsigned int texture)
 void gl3Renderer::ActiveTexture(int texture)
 {
     glActiveTexture(texture);
+}
+
+// ============================================================================
+// Texture lifecycle (S9.1)
+// ============================================================================
+
+unsigned int gl3Renderer::GetBoundTexture2D()
+{
+    GLint tex = 0;
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &tex);
+    return static_cast<unsigned int>(tex);
+}
+
+int gl3Renderer::GetMaxTextureSize()
+{
+    GLint maxSize = 256;
+    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxSize);
+    return maxSize;
+}
+
+unsigned int gl3Renderer::GenTexture()
+{
+    GLuint tex = 0;
+    glGenTextures(1, &tex);
+    return tex;
+}
+
+void gl3Renderer::DeleteTexture(unsigned int texture)
+{
+    GLuint tex = texture;
+    glDeleteTextures(1, &tex);
+}
+
+void gl3Renderer::TexImage2D(int target, int level, int internalFormat,
+                             int width, int height, int border,
+                             int format, int type, const void* data)
+{
+    glTexImage2D(target, level, internalFormat, width, height, border, format, type, data);
+}
+
+void gl3Renderer::TexSubImage2D(int target, int level,
+                                int xoffset, int yoffset,
+                                int width, int height,
+                                int format, int type, const void* data)
+{
+    glTexSubImage2D(target, level, xoffset, yoffset, width, height, format, type, data);
+}
+
+void gl3Renderer::GenerateMipmap(int target)
+{
+    glGenerateMipmap(target);
+}
+
+void gl3Renderer::PixelStorei(int pname, int param)
+{
+    glPixelStorei(pname, param);
+}
+
+int gl3Renderer::GetTexLevelParameteriv(int target, int level, int pname)
+{
+    GLint value = 0;
+    glGetTexLevelParameteriv(target, level, pname, &value);
+    return value;
+}
+
+// ============================================================================
+// System operations (S10.0)
+// ============================================================================
+
+void gl3Renderer::Finish()
+{
+    glFinish();
+}
+
+void gl3Renderer::Flush()
+{
+    glFlush();
+}
+
+void gl3Renderer::ReadPixels(int x, int y, int width, int height,
+                             int format, int type, void* data)
+{
+    glReadPixels(x, y, width, height, format, type, data);
+}
+
+const char* gl3Renderer::GetRendererString(int name)
+{
+    const char* str = reinterpret_cast<const char*>(glGetString(name));
+    return str ? str : "";
+}
+
+void gl3Renderer::DrawBuffer(int mode)
+{
+    glDrawBuffer(mode);
+}
+
+// ============================================================================
+// Framebuffer objects (S11.0)
+// ============================================================================
+
+unsigned int gl3Renderer::GenFramebuffer()
+{
+    GLuint fb = 0;
+    glGenFramebuffers(1, &fb);
+    return fb;
+}
+
+void gl3Renderer::DeleteFramebuffer(unsigned int fb)
+{
+    GLuint fbo = fb;
+    glDeleteFramebuffers(1, &fbo);
+}
+
+void gl3Renderer::BindFramebuffer(unsigned int fb)
+{
+    glBindFramebuffer(GL_FRAMEBUFFER, fb);
+}
+
+void gl3Renderer::FramebufferTexture2D(unsigned int attachment, unsigned int texTarget,
+                                       unsigned int texture, int level)
+{
+    glFramebufferTexture2D(GL_FRAMEBUFFER, attachment, texTarget, texture, level);
+}
+
+unsigned int gl3Renderer::GenRenderbuffer()
+{
+    GLuint rb = 0;
+    glGenRenderbuffers(1, &rb);
+    return rb;
+}
+
+void gl3Renderer::DeleteRenderbuffer(unsigned int rb)
+{
+    GLuint rbo = rb;
+    glDeleteRenderbuffers(1, &rbo);
+}
+
+void gl3Renderer::BindRenderbuffer(unsigned int rb)
+{
+    glBindRenderbuffer(GL_RENDERBUFFER, rb);
+}
+
+void gl3Renderer::RenderbufferStorage(int internalFormat, int width, int height)
+{
+    glRenderbufferStorage(GL_RENDERBUFFER, internalFormat, width, height);
+}
+
+void gl3Renderer::FramebufferRenderbuffer(unsigned int attachment, unsigned int rb)
+{
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, attachment, GL_RENDERBUFFER, rb);
+}
+
+bool gl3Renderer::CheckFramebufferStatus()
+{
+    return glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+}
+
+// ============================================================================
+// Fence sync (S12.0)
+// ============================================================================
+
+void* gl3Renderer::CreateFence()
+{
+    return reinterpret_cast<void*>(glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0));
+}
+
+void gl3Renderer::WaitFence(void* fence)
+{
+    if (fence)
+    {
+        GLsync sync = reinterpret_cast<GLsync>(fence);
+        glClientWaitSync(sync, GL_SYNC_FLUSH_COMMANDS_BIT, 1000000000ULL); // 1 second timeout
+    }
+}
+
+void gl3Renderer::DeleteFence(void* fence)
+{
+    if (fence)
+    {
+        glDeleteSync(reinterpret_cast<GLsync>(fence));
+    }
 }
 
 void gl3Renderer::ReallySetFlag(flag f, bool c)

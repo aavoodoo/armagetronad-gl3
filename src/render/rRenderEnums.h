@@ -181,31 +181,6 @@ enum class rHintMode : int {
     DontCare
 };
 
-// Conversion functions (implementation in rRenderEnums.cpp, only for non-DEDICATED)
-#ifndef DEDICATED
-#include "rGL.h"
-
-GLenum ToGL(rCapability cap);
-GLenum ToGL(rBlendFactor factor);
-GLenum ToGL(rCompareFunc func);
-GLenum ToGL(rFrontFace face);
-GLenum ToGL(rMaterialFace face);
-GLenum ToGL(rMaterialProperty prop);
-GLenum ToGL(rTexFilter filter);
-GLenum ToGL(rPixelFormat format);
-GLenum ToGL(rTexWrap wrap);
-GLenum ToGL(rPolygonMode mode);
-GLenum ToGL(rShadeModel model);
-GLenum ToGL(rLightParam param);
-GLenum ToGL(rHintTarget target);
-GLenum ToGL(rHintMode mode);
-
-// Reverse conversions (from GL to enum)
-rCapability FromGLCapability(GLenum cap);
-rBlendFactor FromGLBlendFactor(GLenum factor);
-rCompareFunc FromGLCompareFunc(GLenum func);
-rTexFilter FromGLTexFilter(GLenum filter);
-rPixelFormat FromGLPixelFormat(GLenum format);
-#endif
+// GL conversion functions are in gl3/rRenderEnumsGL.h (only needed by GL3 renderer internals)
 
 #endif // ArmageTron_RENDER_ENUMS_H

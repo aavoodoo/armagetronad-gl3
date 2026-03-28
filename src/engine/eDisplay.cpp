@@ -175,12 +175,11 @@ static void finite_xy_plane( const eCoord &pos,const eCoord &dir,REAL h, eRectan
     // Fan vertices: v0 (center), v1(lx,ly), v2(lx,hy), v3(hx,hy), v4(hx,ly), v5(lx,ly)
     // Triangles: (v0,v1,v2), (v0,v2,v3), (v0,v3,v4), (v0,v4,v5)
 
-    // Get current texture — must query GL because callers bind textures
-    // via rITexture::Select() which bypasses the state cache.
-    GLint textureId = 0;
-    glGetIntegerv(GL_TEXTURE_BINDING_2D, &textureId);
+    // Batch rendering using the same approach as the floor.
+    // Query bound texture and current color, build rVertex20 array, submit to queue.
+    unsigned int textureId = RenderGetBoundTexture2D();
 
-    GLfloat color[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+    float color[4] = {1.0f, 1.0f, 1.0f, 1.0f};
     RenderGetColor(color);
     uint8_t r = static_cast<uint8_t>(color[0] * 255.0f);
     uint8_t g = static_cast<uint8_t>(color[1] * 255.0f);
@@ -205,8 +204,7 @@ static void finite_xy_plane( const eCoord &pos,const eCoord &dir,REAL h, eRectan
     worldScale = std::max(worldScale, std::abs(hy));
     if (worldScale < 1.0f) worldScale = 1.0f;
 
-    // Build texture matrix. Default: Scale(worldScale/gridSize) for uniform tiling.
-    // texScaleU/V override for effects like cross-hatch (TWOTEXTURE mode).
+    // Build texture matrix: scale normalized coords back to world-space tiling
     float tsU = texScaleU != 0 ? texScaleU : static_cast<float>(1.0 / gridSize);
     float tsV = texScaleV != 0 ? texScaleV : static_cast<float>(1.0 / gridSize);
     float texMatrix[16] = {0};
@@ -231,9 +229,17 @@ static void finite_xy_plane( const eCoord &pos,const eCoord &dir,REAL h, eRectan
         v0, v4, v1
     };
 
-    // Submit with texture matrix for proper tiling
-    rRenderStateKey state = rRenderStateKey::Textured(textureId, blend);
-    state.SetTexMatrix(texMatrix);
+    // Submit with texture — same approach as floor rendering
+    rRenderStateKey state;
+    if (textureId != 0)
+    {
+        state = rRenderStateKey::Textured(textureId, blend);
+        state.SetTexMatrix(texMatrix);
+    }
+    else
+    {
+        state = rRenderStateKey::Colored(blend);
+    }
     rRenderQueue::Instance().Submit(rRenderPhase::Sky, state, verts, 12);
 #endif
 }
@@ -528,9 +534,22 @@ void eGrid::display_simple( eCamera* cam, int viewer,bool floor,
         }
     }
 
+    // TODO: Lower sky rendering needs investigation - the batch queue's state cache
+    // desyncs with the renderer's depth state, causing the sky to be depth-tested away.
+    // The sky geometry IS submitted correctly (verified via debug) but is invisible.
+    // Needs a proper fix for the state cache sync issue.
+    if(eWalls && sr_lowerSky && sr_highRim){
+        paint_sr_lowerSky(this, viewer,sr_upperSky, cam);
+        rRenderQueue::Instance().ExecutePhase(rRenderPhase::Sky);
+
+        TexMatrix();
+        IdentityMatrix();
+        ModelMatrix();
+    }
+
     RenderEnableState(rCapability::DepthTest);
     RenderDepthMask(true);
-	
+
     TexMatrix();
     IdentityMatrix();
     ModelMatrix();
@@ -543,15 +562,6 @@ void eGrid::display_simple( eCamera* cam, int viewer,bool floor,
             su_FetchAndStoreSDLInput();
 
             eWallRim::RenderAll( cam );
-        }
-
-        if (sr_lowerSky && sr_highRim){
-            paint_sr_lowerSky(this, viewer,sr_upperSky, cam);
-            rRenderQueue::Instance().ExecutePhase(rRenderPhase::Sky);
-
-            TexMatrix();
-            IdentityMatrix();
-            ModelMatrix();
         }
     }
 

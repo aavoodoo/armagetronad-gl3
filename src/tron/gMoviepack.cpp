@@ -726,8 +726,7 @@ void gMoviepackMenuItem::RenderBackground()
         preview->Select();
 
         // Get texture ID
-        GLint textureId = 0;
-        glGetIntegerv(GL_TEXTURE_BINDING_2D, &textureId);
+        unsigned int textureId = RenderGetBoundTexture2D();
 
         // Create vertices for textured quad (white, full alpha)
         std::vector<rVertex20> vertices;

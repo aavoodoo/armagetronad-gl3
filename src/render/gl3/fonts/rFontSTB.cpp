@@ -34,6 +34,9 @@ stb_truetype based font implementation
 #include "rFontSTB.h"
 #include "rGL.h"
 #include "rRender.h"
+#include "rVertex.h"
+#include "rRenderQueue.h"
+#include "rRenderBucket.h"
 #include "rShader.h"
 #include "rMSDF.h"
 #include "rMatrixStack.h"
@@ -1200,7 +1203,9 @@ void rFontSTB::Render(const char* text)
     }
     else
     {
-        // Legacy mode: use normal immediate mode rendering
+        // Legacy mode: immediate mode rendering (VBO-backed via rImmediateBatch).
+        // Must stay immediate — vertices are in local text coords and need the
+        // caller's MVP applied by the GPU at draw time.
         RenderEnableState(GL_TEXTURE_2D);
         BeginQuads();
 

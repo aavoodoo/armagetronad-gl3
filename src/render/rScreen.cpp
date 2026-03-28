@@ -976,10 +976,10 @@ static bool lowlevel_sr_InitDisplay(){
         }
     }
 
-    gl_vendor     << reinterpret_cast<const char *>(glGetString(GL_VENDOR));
-    gl_renderer   << reinterpret_cast<const char *>(glGetString(GL_RENDERER));
-    gl_version    << reinterpret_cast<const char *>(glGetString(GL_VERSION));
-    gl_extensions << reinterpret_cast<const char *>(glGetString(GL_EXTENSIONS));
+    gl_vendor     << RenderGetRendererString(GL_VENDOR);
+    gl_renderer   << RenderGetRendererString(GL_RENDERER);
+    gl_version    << RenderGetRendererString(GL_VERSION);
+    gl_extensions << RenderGetRendererString(GL_EXTENSIONS);
 
     // Display lists are not used in GL3 renderer
 
@@ -1178,8 +1178,8 @@ static void sr_CleanupGLResources()
 {
     #ifndef DEDICATED
     // Flush all pending GPU commands to ensure completion
-    glFlush();
-    glFinish();
+    RenderFlush();
+    RenderFinish();
 
     // ITERATION 11: Complete GPU resource cleanup
     // Cleanup order matters: resources that depend on others must be released first

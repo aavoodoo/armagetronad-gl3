@@ -138,8 +138,7 @@ void gLogo::Display()
             return;
 
         // Get texture ID for batch rendering
-        GLint textureId = 0;
-        glGetIntegerv(GL_TEXTURE_BINDING_2D, &textureId);
+        unsigned int textureId = RenderGetBoundTexture2D();
 
         // Create vertices for fullscreen quad with alpha
         uint8_t alpha = static_cast<uint8_t>(sg_DisplayStatus * 255.0f);
@@ -198,8 +197,7 @@ void gLogo::Display()
             return;
 
         // Get texture ID for batch rendering
-        GLint textureId = 0;
-        glGetIntegerv(GL_TEXTURE_BINDING_2D, &textureId);
+        unsigned int textureId = RenderGetBoundTexture2D();
 
         // Create vertices for fullscreen quad with alpha
         uint8_t alpha = static_cast<uint8_t>(sg_DisplayStatus * 255.0f);
@@ -280,8 +278,7 @@ void gLogo::Display()
         eCoord ll = center + extension;
 
         // Get texture ID for batch rendering
-        GLint textureId = 0;
-        glGetIntegerv(GL_TEXTURE_BINDING_2D, &textureId);
+        unsigned int textureId = RenderGetBoundTexture2D();
 
         // Create vertices for positioned quad with alpha
         uint8_t alpha = static_cast<uint8_t>(sg_DisplayStatus * 255.0f);

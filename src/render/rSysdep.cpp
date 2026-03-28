@@ -28,6 +28,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "defs.h"
 
 #include "rGL.h"
+#include "rRender.h"
 
 #ifndef DEDICATED
 #include "rSDL.h"
@@ -50,6 +51,8 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "tBackgroundProcess.h"
 #ifndef DEDICATED
 #include "rRenderQueue.h"
+#include "rRenderBucket.h"
+#include "rVertex.h"
 #endif
 #include <memory>
 #include <vector>
@@ -68,117 +71,52 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 // SDL3: SDL_OPENGL always defined
 
 #ifndef DEDICATED
-// fence support
-class rGLFence: public rGLuintObject
+// Modern fence sync using renderer abstraction (replaces legacy NV/APPLE fence extensions)
+class rFence
 {
 public:
-    // check whether fences are availalbe
     static bool Available()
     {
-        static bool ret = CheckAvailable();
-        return ret;
+        return true;  // GL 3.2+ always has fence sync
     }
 
-    // sets the fence up
     void Set()
     {
-        sr_CheckGLError();
-#ifdef GLEW_NV_fence
-        if( GLEW_NV_fence )
-        {
-            glSetFenceNV( *this, GL_ALL_COMPLETED_NV );
-        }
-#endif
-#ifdef GLEW_APPLE_fence
-        if( GLEW_APPLE_fence )
-        {
-            glSetFenceAPPLE( *this );
-        }
-#endif
-        sr_CheckGLError();
+        Delete();
+        fence_ = RenderCreateFence();
     }
 
-    // finishes the fence (waits for all commands sent before it was set to be finished)
     void Finish()
     {
-        sr_CheckGLError();
-#ifdef GLEW_NV_fence
-        if( GLEW_NV_fence )
+        if (fence_)
         {
-            glFinishFenceNV( *this );
+            RenderWaitFence(fence_);
+            RenderDeleteFence(fence_);
+            fence_ = nullptr;
         }
-#endif
-#ifdef GLEW_APPLE_fence
-        if( GLEW_APPLE_fence )
-        {
-            glFinishFenceAPPLE( *this );
-        }
-#endif
-        sr_CheckGLError();
     }
 
-    virtual ~rGLFence()
+    void Delete()
+    {
+        if (fence_)
+        {
+            RenderDeleteFence(fence_);
+            fence_ = nullptr;
+        }
+    }
+
+    ~rFence()
     {
         Delete();
     }
 private:
-    static bool CheckAvailable()
-    {
-#ifdef HAVE_GLEW
-#ifdef GLEW_NV_fence
-        if( GLEW_NV_fence )
-        {
-            return true;
-        }
-#endif
-#ifdef GLEW_APPLE_fence
-        if( GLEW_APPLE_fence )
-        {
-            return true;
-        }
-#endif
-#endif
-        // fallback: no fence
-        return false;
-    }
-
-    virtual void DoGen()       //!< really reserves the object
-    {
-#ifdef GLEW_NV_fence
-        if( GLEW_NV_fence )
-        {
-            glGenFencesNV( 1, &object_ );
-        }
-#endif
-#ifdef GLEW_APPLE_fence
-        if( GLEW_APPLE_fence )
-        {
-            glGenFencesAPPLE( 1, &object_ );
-        }
-#endif
-    }
-
-    virtual void DoDelete()    //!< really frees the object
-    {
-#ifdef GLEW_NV_fence
-        if( GLEW_NV_fence )
-        {
-            glDeleteFencesNV( 1, &object_ );
-        }
-#endif
-#ifdef GLEW_APPLE_fence
-        if( GLEW_APPLE_fence )
-        {
-            glDeleteFencesAPPLE( 1, &object_ );
-        }
-#endif
-    }
+    void* fence_ = nullptr;
 };
 
 // returns the fence to be used for syncing the GPU and CPU
-static rGLFence & sr_GetFence()
+static rFence & sr_GetFence()
 {
-    static rGLFence fence;
+    static rFence fence;
     fence.Set();
     return fence;
 }
@@ -262,7 +200,7 @@ static void make_screenshot(){
     // Allocate pixel buffer
     auto pixels = std::make_shared<std::vector<unsigned char>>(width * height * channels);
 
-    glReadPixels(0, 0, width, height, GL_RGB, GL_UNSIGNED_BYTE, pixels->data());
+    RenderReadPixels(0, 0, width, height, GL_RGB, GL_UNSIGNED_BYTE, pixels->data());
 
     // Video output: must be synchronous (streaming)
     if (s_videoout)
@@ -662,14 +600,14 @@ public:
             // another extra finish if we're planning to to add delays.
             // we only want to measure the time spent waiting for vsync,
             // not the time waiting for rendering to finish.
-            glFinish();
+            RenderFinish();
         }
 
         Swap(swap);
 
         // flush
         double start = Time();
-        glFinish();
+        RenderFinish();
         REAL ret = Time() - start;
 
         AdvanceClear();
@@ -682,7 +620,7 @@ public:
     {
         REAL ret;
 
-        if( rGLFence::Available() )
+        if( rFence::Available() )
         {
             // oddly enough, on NVidia cards, the Swap() already
             // eats up the idle time; for the return value to
@@ -692,7 +630,7 @@ public:
 
             Swap(swap);
 
-            static rGLFence & fence = sr_GetFence();
+            static rFence & fence = sr_GetFence();
 
             // finish last frame's fence
             fence.Finish();
@@ -709,7 +647,7 @@ public:
             double start = Time();
 
             // flush
-            glFinish();
+            RenderFinish();
             ret = Time() - start;
 
             Swap(swap);
@@ -741,7 +679,7 @@ public:
             break;
         case rSysDep::rSwap_ThroughputFlush:
             Swap(swap);
-            glFlush();
+            RenderFlush();
             AdvanceClear();
             break;
         case rSysDep::rSwap_Throughput:
@@ -1150,7 +1088,7 @@ bool sr_MotionBlurCore( REAL alpha, rTextureRenderTarget & blurTarget )
 
             blurTarget.Select();
 
-            glDrawBuffer( GL_FRONT );
+            RenderDrawBuffer( GL_FRONT );
 
             sr_CheckGLError();
 
@@ -1158,52 +1096,51 @@ bool sr_MotionBlurCore( REAL alpha, rTextureRenderTarget & blurTarget )
             REAL maxu = REAL(sr_screenWidth)/blurTarget.GetWidth();
             REAL maxv = REAL(sr_screenHeight)/blurTarget.GetHeight();
 
-            glEnable(GL_TEXTURE_2D);
+            RenderEnableState(GL_TEXTURE_2D);
 
             // blend the last frame and the current frame with the specified alpha value
-            glDisable( GL_DEPTH_TEST );
-            glDepthMask(0);
+            RenderDisableState(GL_DEPTH_TEST);
+            RenderDepthMask(0);
 
-            glMatrixMode( GL_PROJECTION );
-            glLoadIdentity();
-            glMatrixMode( GL_MODELVIEW );
-            glLoadIdentity();
-            glViewport(0,0,sr_screenWidth, sr_screenHeight);
+            ProjMatrix();
+            IdentityMatrix();
+            ModelMatrix();
+            IdentityMatrix();
+            RenderViewport(0,0,sr_screenWidth, sr_screenHeight);
 
-            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,
-                            GL_NEAREST);
-            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,
-                            GL_NEAREST);
+            RenderTexParameter(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,
+                               GL_NEAREST);
+            RenderTexParameter(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,
+                               GL_NEAREST);
 
-            glDisable(GL_ALPHA_TEST);
-            // glDisable(GL_BLEND);
-            glEnable(GL_BLEND);
-            glBlendFunc(GL_ONE_MINUS_SRC_ALPHA, GL_SRC_ALPHA);
+            RenderDisableState(GL_ALPHA_TEST);
+            RenderEnableState(GL_BLEND);
+            RenderBlendFunc(GL_ONE_MINUS_SRC_ALPHA, GL_SRC_ALPHA);
 
-            glDisable(GL_LIGHTING);
+            RenderDisableState(GL_LIGHTING);
 
-            glBegin( GL_QUADS );
-            glColor4f( 1,1,1,alpha );
+            BeginQuads();
+            Color( 1,1,1,alpha );
 
-            glTexCoord2f( 0, 0 );
-            glVertex2f( -1, -1 );
+            TexCoord( 0, 0 );
+            Vertex( -1, -1 );
 
-            glTexCoord2f( maxu, 0 );
-            glVertex2f( 1, -1 );
+            TexCoord( maxu, 0 );
+            Vertex( 1, -1 );
 
-            glTexCoord2f( maxu, maxv );
-            glVertex2f( 1, 1 );
+            TexCoord( maxu, maxv );
+            Vertex( 1, 1 );
 
-            glTexCoord2f( 0, maxv );
-            glVertex2f( -1, 1 );
-            glEnd();
+            TexCoord( 0, maxv );
+            Vertex( -1, 1 );
+            RenderEnd();
 
             sr_CheckGLError();
 
             // clean up
-            glDepthMask(1);
+            RenderDepthMask(1);
 
-            glDrawBuffer( GL_BACK );
+            RenderDrawBuffer( GL_BACK );
         }
 
         blurTarget.Push();
@@ -1214,12 +1151,6 @@ bool sr_MotionBlurCore( REAL alpha, rTextureRenderTarget & blurTarget )
     }
 
     return true;
-
-#if 0
-    GLenum error = glGetError();
-    if ( error != GL_NO_ERROR )
-        con << "GL error " << error << "\n";
-#endif
 }
 
 // frames from about this far apart get blended together
@@ -1549,8 +1480,8 @@ void sr_UnlockSDL(){
 void  rSysDep::ClearGL(){
     if (sr_glOut && sr_needClear )
     {
-        glClearColor(0.0,0.0,0.0,1.0);
-        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        RenderClearColor(0.0,0.0,0.0,1.0);
+        RenderClear(true, true);
     }
     sr_needClear = true;
 }

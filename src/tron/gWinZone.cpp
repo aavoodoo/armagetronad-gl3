@@ -517,8 +517,8 @@ void gZone::Render2D(tCoord) const {
         y = mvp[1]*ix + mvp[5]*iy + mvp[13];
     };
 
-    GLint vp[4];
-    glGetIntegerv(GL_VIEWPORT, vp);
+    int vp[4];
+    RenderGetViewport(vp);
     float fx = float(vp[0]) / sr_screenWidth;
     float fy = float(vp[1]) / sr_screenHeight;
     float fw = float(vp[2]) / sr_screenWidth;

@@ -180,12 +180,11 @@ static void MenuBackground(){
         se_SetFloorColor(1,1);
 
         // Get currently bound texture ID
-        GLint textureId = 0;
-        glGetIntegerv(GL_TEXTURE_BINDING_2D, &textureId);
+        unsigned int textureId = RenderGetBoundTexture2D();
 
         // Force texture to repeat mode for tiling
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+        RenderTexParameter(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+        RenderTexParameter(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
 
         // Get floor color for tinting (dark greenish-blue)
         REAL floorR, floorG, floorB;

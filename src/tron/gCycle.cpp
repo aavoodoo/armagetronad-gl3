@@ -4765,8 +4765,7 @@ void gCycle::Render(const eCamera *cam){
 
         if(!blinking && sr_floorDetail>rFLOOR_GRID && rTextureGroups::TextureMode[rTextureGroups::TEX_FLOOR]>0 && sr_alphaBlend){
             cycle_shad.Select();
-            GLint texId = 0;
-            glGetIntegerv(GL_TEXTURE_BINDING_2D, &texId);
+            unsigned int texId = RenderGetBoundTexture2D();
 
             rVertex20 sv0(-.6f,  .4f, h, 0, 0, 0, 255, 0.0f, 1.0f);
             rVertex20 sv1(-.6f, -.4f, h, 0, 0, 0, 255, 1.0f, 1.0f);
@@ -5028,28 +5027,7 @@ void gCycle::RenderName( const eCamera* cam ) {
 
 
 bool gCycle::RenderCockpitFixedBefore(bool){
-    /*
-      if (alive)
-      return true;
-      else{
-      REAL rd=se_GameTime()-deathTime;
-      if (rd<1)
-         return true;
-      else{
-         REAL d=1.25-rd;
-         d*=8;
-         if (d<0) d=0;
-         Color(d,d/2,d/4);
-         RenderDisableState(rCapability::Texture2D);
-         RenderDisableState(GL_TEXTURE);
-         RenderDisableState(rCapability::DepthTest);
-         glRectf(-1,-1,1,1);
-         Color(1,1,1,rd*(2-rd/2));
-         DisplayText(0,0,.05,.15,"You have been deleted.");
-         return false;
-      }
-      }
-    */
+    // Legacy death screen rendering removed (was already commented out)
     return true;
 }
 

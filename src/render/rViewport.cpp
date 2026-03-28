@@ -47,10 +47,10 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #ifndef DEDICATED
 void rViewport::Select(){
     if (sr_glOut)
-        glViewport (GLsizei(sr_screenWidth*left),
-                    GLsizei(sr_screenHeight*bottom),
-                    GLsizei(sr_screenWidth*width),
-                    GLsizei(sr_screenHeight*height));
+        RenderViewport(int(sr_screenWidth*left),
+                       int(sr_screenHeight*bottom),
+                       int(sr_screenWidth*width),
+                       int(sr_screenHeight*height));
 }
 #endif
 
