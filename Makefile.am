@@ -9,6 +9,7 @@ languagedir=${armadatadir}
 modeldir=${armadatadir}
 musicdir=${armadatadir}
 shaderdir=${armadatadir}
+moviepackdir=${armadatadir}/moviepacks
 
 # include $(top_srcdir)/Makefile.paths
 include $(top_srcdir)/Makefile.manual
@@ -16,7 +17,7 @@ include $(top_srcdir)/Makefile.manual
 # what goes into the distribution
 EXTRA_DIST = README-DEVELOPER README-Subversion README-SDL \
 armagetron.kdevelop armagetron.kdevelop.pcs armagetron.kdevses tron.ico \
-models sound textures bootstrap.sh music shaders \
+models sound textures bootstrap.sh music shaders moviepacks \
 acinclude.d/accustomdir.m4 acinclude.d/ax_boost_base.m4 acinclude.d/ax_boost_system.m4 acinclude.d/ax_boost_thread.m4\
 acinclude.d/ax_cxx_have_align.m4\
 fingerprint \
@@ -124,6 +125,11 @@ nobase_model_DATA=models/cycle_body.mod models/cycle_front.mod models/cycle_rear
 nobase_shader_DATA=\
 	shaders/uber.vert shaders/uber.frag \
 	shaders/uber_instanced.vert
+
+moviepack_DATA=\
+	moviepacks/armagetronadGL3.aamvp.zip \
+	moviepacks/gltron.aamvp.zip \
+	moviepacks/original.aamvp.zip
 
 endif
 
