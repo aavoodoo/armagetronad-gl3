@@ -238,7 +238,6 @@ public:
     // Lighting
     virtual void Light(int light, int pname, const REAL* params) override;
     virtual void Material(int face, int pname, const REAL* params) override;
-    virtual void ShadeModel(int mode) override;
     virtual void Normal(REAL x, REAL y, REAL z) override;
 
     // Attribute stack
@@ -260,12 +259,10 @@ public:
     virtual void InterleavedArrays(int format, int stride, const void* pointer) override;
 
     // State queries
-    virtual void GetFloatv(int pname, float* params) override;
     virtual void GetModelviewMatrix(float* matrix) override;
     virtual void GetProjectionMatrix(float* matrix) override;
     virtual void GetMVPMatrix(float* matrix) override;
     virtual void GetColor(float* color) override;
-    virtual void GetIntegerv(int pname, int* params) override;
     virtual bool IsEnabled(int capability) override;
 
     // Hints

@@ -31,7 +31,9 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "rTexture.h"
 #include "rRender.h"
 #include "rScreen.h"
+#ifndef DEDICATED
 #include "rSpriteBatch.h"
+#endif
 #include "eCoord.h"
 #include "uMenu.h"
 #include "tSysTime.h"

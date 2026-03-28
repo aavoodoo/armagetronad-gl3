@@ -126,7 +126,7 @@ static std::string PreprocessShaderSource(const std::string& source, const std::
 
     std::istringstream stream(source);
     std::string line;
-    std::regex includeRegex("^\\s*#include\\s+\"([^\"]+)\"\\s*$");
+    static const std::regex includeRegex("^\\s*#include\\s+\"([^\"]+)\"\\s*$");
 
     while (std::getline(stream, line))
     {

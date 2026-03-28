@@ -287,7 +287,7 @@ bool rRenderBucket::Upload()
         {
             glBindBuffer(GL_ARRAY_BUFFER, triangleVBO_);
             glBufferData(GL_ARRAY_BUFFER, triangleVertices_.size() * sizeof(rVertex20),
-                         triangleVertices_.data(), GL_STREAM_DRAW);
+                         triangleVertices_.data(), GL_DYNAMIC_DRAW);
 
             GLenum err = glGetError();
             if (err != GL_NO_ERROR)
@@ -324,7 +324,7 @@ bool rRenderBucket::Upload()
         {
             glBindBuffer(GL_ARRAY_BUFFER, lineVBO_);
             glBufferData(GL_ARRAY_BUFFER, lineVertices_.size() * sizeof(rVertex20),
-                         lineVertices_.data(), GL_STREAM_DRAW);
+                         lineVertices_.data(), GL_DYNAMIC_DRAW);
 
             GLenum err = glGetError();
             if (err != GL_NO_ERROR)

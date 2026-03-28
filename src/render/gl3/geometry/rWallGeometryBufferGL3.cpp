@@ -33,7 +33,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "rGL.h"
 #include "rBufferManager.h"
 #include "rRender.h"
-#include "rRenderState.h"
+#include "rRenderStateCache.h"
 
 rWallGeometryBufferGL3::rWallGeometryBufferGL3(rBufferUsage usage)
     : usage_(usage)
@@ -377,7 +377,7 @@ void rWallGeometryBufferGL3::RenderQuads()
     glBindVertexArray(0);
 
     // Invalidate render state cache
-    rRenderState::Get().Invalidate();
+    rRenderStateCache::Instance().Invalidate();
 }
 
 void rWallGeometryBufferGL3::RenderLines()
@@ -394,7 +394,7 @@ void rWallGeometryBufferGL3::RenderLines()
     glDrawArrays(GL_LINES, 0, static_cast<GLsizei>(lineVBOUsed_));
     glBindVertexArray(0);
 
-    rRenderState::Get().Invalidate();
+    rRenderStateCache::Instance().Invalidate();
 }
 
 void rWallGeometryBufferGL3::Release()

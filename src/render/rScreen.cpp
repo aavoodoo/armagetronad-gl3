@@ -35,12 +35,14 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
     #include "rSysdep.h"
     #include "rConsole.h"
     #include "rViewport.h"
-    #include "rRenderState.h"
+    #ifndef DEDICATED
+    #include "rRenderStateCache.h"
     #include "rRender.h"
     #include "rShader.h"
     #include "rBufferManager.h"
     #include "rRenderQueue.h"
     #include "rBloomRenderer.h"
+    #endif
     #include "tConfiguration.h"
     #include "tRecorder.h"
     #include "tSysTime.h"

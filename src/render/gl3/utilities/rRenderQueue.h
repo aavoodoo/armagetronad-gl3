@@ -184,6 +184,7 @@ private:
         std::unordered_map<rRenderStateKey, std::unique_ptr<rRenderBucket>, rRenderStateKeyHash>
             buckets;
         std::vector<rRenderBucket*> sortedBuckets; // Sorted for optimal rendering
+        bool sortDirty = true; // Rebuild sorted list only when geometry was submitted
     };
 
     PhaseData phases_[static_cast<size_t>(rRenderPhase::COUNT)];

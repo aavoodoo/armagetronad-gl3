@@ -29,8 +29,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 #ifndef DEDICATED
 #include "rGL.h"
-#include "rRenderStateCache.h"  // ITERATION 14: State cache consolidation
-#include "rRenderState.h"        // For state invalidation
+#include "rRenderStateCache.h"
 #include "rRender.h"              // For rRenderer
 #include "rScreen.h"              // For sr_screenWidth/Height
 #endif
@@ -133,6 +132,7 @@ void rRenderQueue::BeginFrame()
 rRenderBucket* rRenderQueue::GetBucket(rRenderPhase phase, const rRenderStateKey& state)
 {
     auto& phaseData = phases_[static_cast<size_t>(phase)];
+    phaseData.sortDirty = true;
     auto it = phaseData.buckets.find(state);
 
     if (it != phaseData.buckets.end())
@@ -304,22 +304,25 @@ void rRenderQueue::ExecutePhase(rRenderPhase phase)
 #ifndef DEDICATED
     auto& phaseData = phases_[static_cast<size_t>(phase)];
 
-    // ALWAYS rebuild sorted bucket list - ExecutePhase may be called multiple times per frame
-    // (e.g., menu background floor, then logo, each calling ExecutePhase separately)
-    phaseData.sortedBuckets.clear();
-    for (auto& pair : phaseData.buckets)
+    // Only rebuild sorted bucket list when new geometry was submitted since last execute
+    if (phaseData.sortDirty)
     {
-        if (!pair.second->IsEmpty())
+        phaseData.sortedBuckets.clear();
+        for (auto& pair : phaseData.buckets)
         {
-            phaseData.sortedBuckets.push_back(pair.second.get());
+            if (!pair.second->IsEmpty())
+            {
+                phaseData.sortedBuckets.push_back(pair.second.get());
+            }
         }
-    }
 
-    // Sort by state key (opaque first, then by texture)
-    std::sort(phaseData.sortedBuckets.begin(), phaseData.sortedBuckets.end(),
-              [](const rRenderBucket* a, const rRenderBucket* b) {
-                  return a->GetState() < b->GetState();
-              });
+        // Sort by state key (opaque first, then by texture)
+        std::sort(phaseData.sortedBuckets.begin(), phaseData.sortedBuckets.end(),
+                  [](const rRenderBucket* a, const rRenderBucket* b) {
+                      return a->GetState() < b->GetState();
+                  });
+        phaseData.sortDirty = false;
+    }
 
     if (phaseData.sortedBuckets.empty())
     {
@@ -374,13 +377,12 @@ void rRenderQueue::ExecutePhase(rRenderPhase phase)
     // Restore blend func to standard alpha blending (zones may use additive)
     cache.SetBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
-    // Restore face culling to off — rRenderStateCache and rRenderState are separate
-    // caches; RenderEnableState(CullFace) updates rRenderState but not rRenderStateCache,
-    // so we must explicitly re-sync here to prevent stale cullFaceEnabled_ state.
+    // Restore face culling to off after batch rendering
     cache.SetCullFace(false);
 
-    // Invalidate render state cache after rendering (like walls do)
-    rRenderState::Get().Invalidate();
+    // Invalidate render state cache after rendering — bucket renderer sets uniforms
+    // directly via shader->SetUniform() which bypasses the gl3Renderer's uniform cache.
+    rRenderStateCache::Instance().Invalidate();
 
     // CRITICAL: Invalidate shader uniform cache after bucket rendering
     // The bucket renderer sets uniforms (uUseTexture, uUseLighting, uUseVertexColor)

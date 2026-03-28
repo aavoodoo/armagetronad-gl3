@@ -180,6 +180,11 @@ extern REAL se_lowerSkyHeight,se_upperSkyHeight;
 #ifndef DEDICATED
 
 
+// Static accumulators declared before gWallRim_helper so it can push to them.
+static std::vector<rVertex20> wallQuads_[5]; // 0-3: moviepack textures, 4: default
+static std::vector<rVertex20> shadowQuads_;
+static std::vector<float> wallRawTexCoords_; // 2 floats (u,v) per vertex in wallQuads_[4]
+
 // Accumulates a rim wall quad into the appropriate texture bucket.
 // wallQuads[0..3] are for moviepack textures, wallQuads[4] is for the default texture.
 static void gWallRim_helper(eCoord p1,eCoord p2,REAL tBeg,REAL tEnd,REAL h,
@@ -193,7 +198,7 @@ static void gWallRim_helper(eCoord p1,eCoord p2,REAL tBeg,REAL tEnd,REAL h,
         tBeg-=t;
         tEnd-=t;
         t=t%4;
-        while (t<0)
+        while(t<0)
             t+=4;
         bucket = t;
     }
@@ -210,11 +215,38 @@ static void gWallRim_helper(eCoord p1,eCoord p2,REAL tBeg,REAL tEnd,REAL h,
 
     float hfrac = 1.0f - static_cast<float>(h/Z_SCALE);
 
-    // Quad as 2 triangles
-    rVertex20 v0(p1.x, p1.y, 0, r, g, b, 255, tBeg, 1.0f);
-    rVertex20 v1(p1.x, p1.y, h, r, g, b, 255, tBeg, hfrac);
-    rVertex20 v2(p2.x, p2.y, h, r, g, b, 255, tEnd, hfrac);
-    rVertex20 v3(p2.x, p2.y, 0, r, g, b, 255, tEnd, 1.0f);
+    // Build position + color vertices (texcoords set below)
+    rVertex20 v0; v0.SetPosition(p1.x, p1.y, 0); v0.SetColor(r, g, b, 255);
+    rVertex20 v1; v1.SetPosition(p1.x, p1.y, h); v1.SetColor(r, g, b, 255);
+    rVertex20 v2; v2.SetPosition(p2.x, p2.y, h); v2.SetColor(r, g, b, 255);
+    rVertex20 v3; v3.SetPosition(p2.x, p2.y, 0); v3.SetColor(r, g, b, 255);
+
+    if (bucket < 4)
+    {
+        // Moviepack: texcoords already normalized to [0,1] — store directly
+        v0.SetTexCoord(tBeg, 1.0f);
+        v1.SetTexCoord(tBeg, hfrac);
+        v2.SetTexCoord(tEnd, hfrac);
+        v3.SetTexCoord(tEnd, 1.0f);
+    }
+    else
+    {
+        // Default texture: texcoords may exceed [-1,1] (large U from tiling,
+        // negative V from tall walls). Store raw floats in parallel array;
+        // FlushBatch will normalize and apply a texture matrix.
+        // Leave rVertex20 texcoords at (0,0) — overwritten in FlushBatch.
+        float rawU0 = static_cast<float>(tBeg), rawV0 = 1.0f;
+        float rawU1 = static_cast<float>(tBeg), rawV1 = hfrac;
+        float rawU2 = static_cast<float>(tEnd), rawV2 = hfrac;
+        float rawU3 = static_cast<float>(tEnd), rawV3 = 1.0f;
+        // 6 vertices per quad (2 triangles): v0,v1,v2, v0,v2,v3
+        wallRawTexCoords_.push_back(rawU0); wallRawTexCoords_.push_back(rawV0);
+        wallRawTexCoords_.push_back(rawU1); wallRawTexCoords_.push_back(rawV1);
+        wallRawTexCoords_.push_back(rawU2); wallRawTexCoords_.push_back(rawV2);
+        wallRawTexCoords_.push_back(rawU0); wallRawTexCoords_.push_back(rawV0);
+        wallRawTexCoords_.push_back(rawU2); wallRawTexCoords_.push_back(rawV2);
+        wallRawTexCoords_.push_back(rawU3); wallRawTexCoords_.push_back(rawV3);
+    }
 
     wallQuads[bucket].push_back(v0);
     wallQuads[bucket].push_back(v1);
@@ -242,15 +274,13 @@ static tSettingItem<REAL> sg_arenaWallShadowNearConf("ARENA_WALL_SHADOW_NEAR",sg
 static REAL sg_arenaWallShadowDist = 100.0;
 static tSettingItem<REAL> sg_arenaWallShadowDistConf("ARENA_WALL_SHADOW_DIST",sg_arenaWallShadowDist);
 
-// Static accumulators for batch rendering, filled by RenderReal, flushed by RenderAll.
-// Thread safety: rendering is single-threaded; these are only accessed from the render thread.
-static std::vector<rVertex20> wallQuads_[5]; // 0-3: moviepack textures, 4: default
-static std::vector<rVertex20> shadowQuads_;
+// (wallQuads_, shadowQuads_, wallRawTexCoords_ declared above gWallRim_helper)
 
 void gWallRim_BeginBatch()
 {
     for (int i = 0; i < 5; ++i) wallQuads_[i].clear();
     shadowQuads_.clear();
+    wallRawTexCoords_.clear();
 }
 
 void gWallRim_FlushBatch(rITexture* defaultTexture)
@@ -264,16 +294,12 @@ void gWallRim_FlushBatch(rITexture* defaultTexture)
                                         shadowQuads_.data(), shadowQuads_.size());
     }
 
-    // Submit wall quads per texture bucket
-    for (int i = 0; i < 5; ++i)
+    // Submit moviepack wall quads (buckets 0-3) — texcoords already in [0,1]
+    for (int i = 0; i < 4; ++i)
     {
         if (wallQuads_[i].empty()) continue;
 
-        // Select the appropriate texture and capture its GL ID
-        if (i < 4)
-            gWallRim_mp[i]->Select();
-        else if (defaultTexture)
-            defaultTexture->Select();
+        gWallRim_mp[i]->Select();
 
         GLint texId = 0;
         glGetIntegerv(GL_TEXTURE_BINDING_2D, &texId);
@@ -281,6 +307,46 @@ void gWallRim_FlushBatch(rITexture* defaultTexture)
         rRenderStateKey state = rRenderStateKey::Textured(texId, rBlendMode::Alpha);
         rRenderQueue::Instance().Submit(rRenderPhase::OpaqueDynamic, state,
                                         wallQuads_[i].data(), wallQuads_[i].size());
+    }
+
+    // Submit default texture wall quads (bucket 4) with texture matrix compensation
+    if (!wallQuads_[4].empty() && defaultTexture)
+    {
+        defaultTexture->Select();
+
+        GLint texId = 0;
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &texId);
+
+        // Find max absolute texcoord across all default rim wall vertices
+        float maxTC = 1.0f;
+        for (size_t j = 0; j < wallRawTexCoords_.size(); ++j)
+        {
+            float absVal = fabs(wallRawTexCoords_[j]);
+            if (absVal > maxTC) maxTC = absVal;
+        }
+
+        // Normalize raw texcoords into [-1,1] and write into rVertex20
+        float invScale = 1.0f / maxTC;
+        size_t numVerts = wallQuads_[4].size();
+        for (size_t j = 0; j < numVerts && j * 2 + 1 < wallRawTexCoords_.size(); ++j)
+        {
+            wallQuads_[4][j].SetTexCoord(
+                wallRawTexCoords_[j * 2]     * invScale,
+                wallRawTexCoords_[j * 2 + 1] * invScale
+            );
+        }
+
+        // Build texture matrix that scales back up: shader computes (normalized * scale) = original
+        float texMatrix[16] = {0};
+        texMatrix[0]  = maxTC;  // scale U
+        texMatrix[5]  = maxTC;  // scale V
+        texMatrix[10] = 1.0f;
+        texMatrix[15] = 1.0f;
+
+        rRenderStateKey state = rRenderStateKey::Textured(texId, rBlendMode::Alpha);
+        state.SetTexMatrix(texMatrix);
+        rRenderQueue::Instance().Submit(rRenderPhase::OpaqueDynamic, state,
+                                        wallQuads_[4].data(), wallQuads_[4].size());
     }
 
     rRenderQueue::Instance().ExecutePhase(rRenderPhase::OpaqueDynamic);
@@ -478,6 +544,8 @@ void gWallRim::RenderReal(const eCamera *cam){
                 gWallRim_helper(ca,P2,ta,tEnd,h,Z_SCALE,sw, wr,wg,wb, wallQuads_, texBucket);
             }
             else{
+                // Original approach: offset to positive range, single call.
+                // Texture matrix in FlushBatch handles values > 1.0.
                 REAL offset = 0;
                 if (tBeg>tEnd)
                     offset = -floor(tEnd);

@@ -40,7 +40,9 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 #include "rScreen.h"
 #include "rSysdep.h"
+#ifndef DEDICATED
 #include "rFrameLifecycle.h"
+#endif
 #include "uInputQueue.h"
 //#include "eTess.h"
 #include "rTexture.h"

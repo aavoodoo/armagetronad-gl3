@@ -29,6 +29,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #define RRENDERBUCKET_H
 
 #include "rVertex.h"
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <functional>
@@ -147,17 +148,19 @@ struct rRenderStateKey
         key.flags = UseVertexColor | UseTexture | UseTexMatrix;
         for (int i = 0; i < 16; ++i)
         {
-            key.texMatrix[i] = matrix[i];
+            key.texMatrix[i] = std::round(matrix[i] * 1000.0f) / 1000.0f;
         }
         return key;
     }
 
-    //! Set texture matrix (4x4 column-major) and enable UseTexMatrix flag
+    //! Set texture matrix (4x4 column-major) and enable UseTexMatrix flag.
+    //! Values are quantized to 3 decimal places so that minor floating-point
+    //! differences don't split geometry into separate buckets.
     void SetTexMatrix(const float* matrix)
     {
         for (int i = 0; i < 16; ++i)
         {
-            texMatrix[i] = matrix[i];
+            texMatrix[i] = std::round(matrix[i] * 1000.0f) / 1000.0f;
         }
         flags |= UseTexMatrix;
     }

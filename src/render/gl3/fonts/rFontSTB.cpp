@@ -37,7 +37,7 @@ stb_truetype based font implementation
 #include "rShader.h"
 #include "rMSDF.h"
 #include "rMatrixStack.h"
-#include "rRenderState.h"
+#include "rRenderStateCache.h"
 #include "tDirectories.h"
 #include "tBackgroundProcess.h"
 
@@ -90,11 +90,50 @@ rFontSTB::rFontSTB()
 
 rFontSTB::~rFontSTB()
 {
+    ReleaseFontBuffers();
     if (textureId_ != 0)
     {
         glDeleteTextures(1, &textureId_);
     }
     delete static_cast<stbtt_fontinfo*>(fontInfo_);
+}
+
+void rFontSTB::EnsureFontBuffers()
+{
+    if (fontVAO_ == 0)
+    {
+        glGenVertexArrays(1, &fontVAO_);
+        glGenBuffers(1, &fontVBO_);
+        glGenBuffers(1, &fontIBO_);
+
+        glBindVertexArray(fontVAO_);
+
+        glBindBuffer(GL_ARRAY_BUFFER, fontVBO_);
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, fontIBO_);
+
+        // Attribute layout: position(2), texcoord(2), color(4) = 8 floats
+        const int stride = 8 * sizeof(float);
+        // Position (location 0)
+        glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, stride, (void*)0);
+        glEnableVertexAttribArray(0);
+        // Color (location 1)
+        glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, stride, (void*)(4 * sizeof(float)));
+        glEnableVertexAttribArray(1);
+        // TexCoord (location 2)
+        glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, stride, (void*)(2 * sizeof(float)));
+        glEnableVertexAttribArray(2);
+
+        glBindVertexArray(0);
+    }
+}
+
+void rFontSTB::ReleaseFontBuffers()
+{
+    if (fontVBO_ != 0) { glDeleteBuffers(1, &fontVBO_); fontVBO_ = 0; }
+    if (fontIBO_ != 0) { glDeleteBuffers(1, &fontIBO_); fontIBO_ = 0; }
+    if (fontVAO_ != 0) { glDeleteVertexArrays(1, &fontVAO_); fontVAO_ = 0; }
+    fontVBOCapacity_ = 0;
+    fontIBOCapacity_ = 0;
 }
 
 bool rFontSTB::Load(const char* path, int size)
@@ -1115,62 +1154,48 @@ void rFontSTB::Render(const char* text)
 
         if (!vertices.empty())
         {
-            // ITERATION 12: Create temporary VAO/VBO/IBO for indexed rendering
-            GLuint vao, vbo, ibo;
-            glGenVertexArrays(1, &vao);
-            glGenBuffers(1, &vbo);
-            glGenBuffers(1, &ibo);
+            // Use persistent VAO/VBO/IBO (created once, reused across frames)
+            EnsureFontBuffers();
+            glBindVertexArray(fontVAO_);
 
-            glBindVertexArray(vao);
-
-            // Upload vertex data
-            glBindBuffer(GL_ARRAY_BUFFER, vbo);
-            glBufferData(GL_ARRAY_BUFFER, vertices.size() * sizeof(float),
-                         vertices.data(), GL_STREAM_DRAW);
+            // Upload vertex data (orphan if capacity insufficient)
+            size_t vbSize = vertices.size() * sizeof(float);
+            glBindBuffer(GL_ARRAY_BUFFER, fontVBO_);
+            if (vbSize > fontVBOCapacity_)
+            {
+                fontVBOCapacity_ = vbSize * 2;
+                glBufferData(GL_ARRAY_BUFFER, fontVBOCapacity_, nullptr, GL_DYNAMIC_DRAW);
+            }
+            glBufferSubData(GL_ARRAY_BUFFER, 0, vbSize, vertices.data());
 
             // Upload index data
-            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibo);
-            glBufferData(GL_ELEMENT_ARRAY_BUFFER, indices.size() * sizeof(uint32_t),
-                         indices.data(), GL_STREAM_DRAW);
+            size_t ibSize = indices.size() * sizeof(uint32_t);
+            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, fontIBO_);
+            if (ibSize > fontIBOCapacity_)
+            {
+                fontIBOCapacity_ = ibSize * 2;
+                glBufferData(GL_ELEMENT_ARRAY_BUFFER, fontIBOCapacity_, nullptr, GL_DYNAMIC_DRAW);
+            }
+            glBufferSubData(GL_ELEMENT_ARRAY_BUFFER, 0, ibSize, indices.data());
 
-            // Attribute layout: position(2), texcoord(2), color(4)
-            const int stride = 8 * sizeof(float);
-            // Position (location 0)
-            glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, stride, (void*)0);
-            glEnableVertexAttribArray(0);
-            // Color (location 1)
-            glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, stride, (void*)(4 * sizeof(float)));
-            glEnableVertexAttribArray(1);
-            // TexCoord (location 2)
-            glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, stride, (void*)(2 * sizeof(float)));
-            glEnableVertexAttribArray(2);
-
-            // Ensure texture is bound right before drawing (defensive against state pollution)
+            // Ensure texture is bound
             glActiveTexture(GL_TEXTURE0);
             glBindTexture(GL_TEXTURE_2D, activeTexId);
 
-            // Draw using indexed rendering
+            // Draw
             glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(indices.size()),
                            GL_UNSIGNED_INT, nullptr);
 
-            // Cleanup
             glBindVertexArray(0);
-            glDeleteBuffers(1, &vbo);
-            glDeleteBuffers(1, &ibo);
-            glDeleteVertexArrays(1, &vao);
         }
 
-        // Restore uber shader
+        // Restore uber shader and invalidate shader uniform cache so the
+        // gl3Renderer re-sends its own uniforms on the next draw call.
         rShader* uberShader = rShaderManager::Instance().Get(rShaderManager::SHADER_UBER);
         if (uberShader)
         {
             uberShader->Use();
         }
-
-        // Invalidate render state and shader caches - font rendering uses direct GL calls
-        // and its own shader, bypassing the normal state tracking. This forces proper
-        // state setup on the next draw call.
-        rRenderState::Get().Invalidate();
         sr_InvalidateShaderState();
     }
     else

@@ -231,7 +231,11 @@ void rModel::Load(std::istream &in,const char *fileName){
                 normals[modelFaces[i].A[j]]+=normal;
         }
     for(int i=normals.Len()-1;i>=0;i--){
-        normals[i]=normals[i]*(1/normals[i].Norm());
+        REAL len = normals[i].Norm();
+        if (len > 1e-6f)
+            normals[i]=normals[i]*(1/len);
+        else
+            normals[i]=Vec3(0,1,0);
     }
 
 #endif

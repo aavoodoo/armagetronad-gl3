@@ -35,7 +35,9 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "nNetwork.h"
 
 #include "rSysdep.h"
+#ifndef DEDICATED
 #include "rFrameLifecycle.h"
+#endif
 #include "rScreen.h"
 #include "rConsole.h"
 #include "rRender.h"

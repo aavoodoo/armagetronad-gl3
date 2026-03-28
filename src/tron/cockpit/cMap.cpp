@@ -35,6 +35,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "rScreen.h"
 #include "rVertex.h"
 #include "rRenderQueue.h"
+#include "rRenderStateCache.h"
 #include "rGL.h"
 #ifdef ENABLE_ZONESV1
 #include "gWinZone.h"
@@ -73,14 +74,14 @@ namespace cWidget {
 
 void Map::ClipperRect::Begin(Map &map, tCoord const &e1, tCoord const &e2) {
     // Use scissor test instead of clip planes for hardware clipping
-    GLint vp[4];
-    glGetIntegerv(GL_VIEWPORT, vp);
+    int vp[4];
+    rRenderStateCache::Instance().GetViewport(vp);
     int sx = vp[0] + static_cast<int>((e1.x + 1.0f) * 0.5f * vp[2]);
     int sy = vp[1] + static_cast<int>((e1.y + 1.0f) * 0.5f * vp[3]);
     int sw = static_cast<int>((e2.x - e1.x) * 0.5f * vp[2]);
     int sh = static_cast<int>((e2.y - e1.y) * 0.5f * vp[3]);
-    glEnable(GL_SCISSOR_TEST);
-    glScissor(sx, sy, sw, sh);
+    rRenderStateCache::Instance().SetScissorTest(true);
+    rRenderStateCache::Instance().SetScissor(sx, sy, sw, sh);
 
     // Frame border
     {
@@ -107,7 +108,7 @@ void Map::ClipperRect::Begin(Map &map, tCoord const &e1, tCoord const &e2) {
 }
 
 void Map::ClipperRect::End() {
-    glDisable(GL_SCISSOR_TEST);
+    rRenderStateCache::Instance().SetScissorTest(false);
 }
 
 // ClipperCircle now delegates to rectangular scissor (simplified)
@@ -117,14 +118,14 @@ Map::ClipperCircle::ClipperCircle() {
 void Map::ClipperCircle::Clip(int, tCoord const &, tCoord const &) {}
 void Map::ClipperCircle::Begin(Map &map, tCoord const &e1, tCoord const &e2) {
     // Use square scissor instead of circular clip planes
-    GLint vp[4];
-    glGetIntegerv(GL_VIEWPORT, vp);
+    int vp[4];
+    rRenderStateCache::Instance().GetViewport(vp);
     int sx = vp[0] + static_cast<int>((e1.x + 1.0f) * 0.5f * vp[2]);
     int sy = vp[1] + static_cast<int>((e1.y + 1.0f) * 0.5f * vp[3]);
     int sw = static_cast<int>((e2.x - e1.x) * 0.5f * vp[2]);
     int sh = static_cast<int>((e2.y - e1.y) * 0.5f * vp[3]);
-    glEnable(GL_SCISSOR_TEST);
-    glScissor(sx, sy, sw, sh);
+    rRenderStateCache::Instance().SetScissorTest(true);
+    rRenderStateCache::Instance().SetScissor(sx, sy, sw, sh);
 
     // Frame border
     {
@@ -149,7 +150,7 @@ void Map::ClipperCircle::Begin(Map &map, tCoord const &e1, tCoord const &e2) {
     }
 }
 void Map::ClipperCircle::End() {
-    glDisable(GL_SCISSOR_TEST);
+    rRenderStateCache::Instance().SetScissorTest(false);
 }
 
 bool Map::Process(tXmlParser::node cur) {
@@ -221,6 +222,12 @@ void Map::Render() {
     IdentityMatrix();
     ModelMatrix();
     IdentityMatrix();
+
+    // Save states that we disable for map rendering
+    bool hadTexture = RenderIsEnabled(rCapability::Texture2D);
+    bool hadLighting = RenderIsEnabled(rCapability::Lighting);
+    bool hadLineSmooth = RenderIsEnabled(rCapability::LineSmooth);
+
     RenderDisableState(rCapability::Texture2D);
     RenderDisableState(rCapability::Lighting);
     RenderDisableState(rCapability::LineSmooth);
@@ -229,6 +236,11 @@ void Map::Render() {
             5.5, 0.,
             m_position.x-m_size.x, m_position.y-m_size.y, 2.*m_size.x, 2.*m_size.y,
             sr_screenWidth*m_size.x, sr_screenWidth*m_size.y, .5, .5);
+
+    // Restore states
+    if (hadTexture) RenderEnableState(rCapability::Texture2D);
+    if (hadLighting) RenderEnableState(rCapability::Lighting);
+    if (hadLineSmooth) RenderEnableState(rCapability::LineSmooth);
 }
 void Map::DrawMap(bool rimWalls, bool cycleWalls,
                   double cycleSize, double border,
@@ -348,14 +360,14 @@ void Map::DrawMap(bool rimWalls, bool cycleWalls,
     ypos = y - m_centre.y * yscale + h / 2;
     // Enable scissor for the widget area (all modes)
     {
-        GLint vp[4];
-        glGetIntegerv(GL_VIEWPORT, vp);
+        int vp[4];
+        rRenderStateCache::Instance().GetViewport(vp);
         int sx = vp[0] + static_cast<int>((x + 1.0f) * 0.5f * vp[2]);
         int sy = vp[1] + static_cast<int>((y + 1.0f) * 0.5f * vp[3]);
         int sw = static_cast<int>(w * 0.5f * vp[2]);
         int sh = static_cast<int>(h * 0.5f * vp[3]);
-        glEnable(GL_SCISSOR_TEST);
-        glScissor(sx, sy, sw, sh);
+        rRenderStateCache::Instance().SetScissorTest(true);
+        rRenderStateCache::Instance().SetScissor(sx, sy, sw, sh);
     }
     if(m_mode != MODE_STD) {
         m_clipper->Begin(*this, tCoord(x,y), tCoord(x+w, y+h));
@@ -383,7 +395,7 @@ void Map::DrawMap(bool rimWalls, bool cycleWalls,
     if(m_mode != MODE_STD) {
         m_clipper->End();
     }
-    glDisable(GL_SCISSOR_TEST);
+    rRenderStateCache::Instance().SetScissorTest(false);
 }
 
 void Map::DrawRimWalls( tList<eWallRim> &list ) {

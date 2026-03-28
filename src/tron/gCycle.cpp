@@ -29,7 +29,9 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "gCycle.h"
 #include "nConfig.h"
 #include "rModel.h"
+#ifndef DEDICATED
 #include "rCycleRenderer.h"
+#endif
 //#include "eTess.h"
 #include "eGrid.h"
 #include "rTexture.h"

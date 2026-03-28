@@ -29,7 +29,9 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "tArray.h"
 #include "rRender.h"
 #include "rVertex.h"
+#ifndef DEDICATED
 #include "rRenderQueue.h"
+#endif
 
 #ifdef DEBUG
 #define DEBUGLINE

@@ -177,6 +177,19 @@ private:
 
     //! Compute screen pixel range for current font size
     float ComputeScreenPxRange() const;
+
+    // Persistent GPU buffers for SDF/MSDF rendering (avoid per-call create/destroy)
+    unsigned int fontVAO_ = 0;
+    unsigned int fontVBO_ = 0;
+    unsigned int fontIBO_ = 0;
+    size_t fontVBOCapacity_ = 0;
+    size_t fontIBOCapacity_ = 0;
+
+    //! Ensure persistent font buffers are allocated and configured
+    void EnsureFontBuffers();
+
+    //! Release persistent font buffers
+    void ReleaseFontBuffers();
 };
 
 #endif // RFONTSTB_H

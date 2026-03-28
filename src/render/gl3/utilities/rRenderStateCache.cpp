@@ -31,6 +31,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "rGL.h"
 #endif
 
+#include <cmath>
 #include <cstring>
 
 //=============================================================================
@@ -69,6 +70,12 @@ rRenderStateCache::rRenderStateCache()
     , viewportY_(0)
     , viewportW_(0)
     , viewportH_(0)
+    , lineWidth_(-1.0f)
+    , clearColorValid_(false)
+    , clearR_(0)
+    , clearG_(0)
+    , clearB_(0)
+    , clearA_(0)
     , initialized_(false)
     , stateChanges_(0)
     , redundantCalls_(0)
@@ -82,6 +89,9 @@ void rRenderStateCache::Invalidate()
     std::memset(boundTextures_, 0, sizeof(boundTextures_));
     currentProgram_ = 0;
     currentVAO_ = 0;
+    enabledCaps_.clear();
+    lineWidth_ = -1.0f;
+    clearColorValid_ = false;
 }
 
 void rRenderStateCache::ResetStats()
@@ -443,6 +453,140 @@ void rRenderStateCache::SetViewport(int x, int y, int width, int height)
     viewportW_ = width;
     viewportH_ = height;
     stateChanges_++;
+#endif
+}
+
+//-----------------------------------------------------------------------------
+// Generic capability state
+//-----------------------------------------------------------------------------
+
+bool rRenderStateCache::SetEnabled(int capability, bool enabled)
+{
+#ifndef DEDICATED
+    // Route known capabilities to their dedicated methods (no redundant GL calls)
+    if (capability == GL_BLEND)
+    {
+        bool changed = (blendEnabled_ != enabled) || !initialized_;
+        SetBlend(enabled);
+        return changed;
+    }
+    if (capability == GL_DEPTH_TEST)
+    {
+        bool changed = (depthTestEnabled_ != enabled) || !initialized_;
+        SetDepthTest(enabled);
+        return changed;
+    }
+    if (capability == GL_CULL_FACE)
+    {
+        bool changed = (cullFaceEnabled_ != enabled) || !initialized_;
+        SetCullFace(enabled);
+        return changed;
+    }
+    if (capability == GL_SCISSOR_TEST)
+    {
+        bool changed = (scissorTestEnabled_ != enabled) || !initialized_;
+        SetScissorTest(enabled);
+        return changed;
+    }
+
+    // Don't cache GL_TEXTURE_2D — too many direct glEnable/glDisable calls
+    // throughout the codebase cause the cache to desync.
+    if (capability == GL_TEXTURE_2D)
+    {
+        if (enabled)
+            glEnable(GL_TEXTURE_2D);
+        else
+            glDisable(GL_TEXTURE_2D);
+        return true;
+    }
+
+    // Generic capabilities: use map
+    int newVal = enabled ? 1 : 0;
+    auto it = enabledCaps_.find(capability);
+    if (it != enabledCaps_.end() && it->second == newVal)
+    {
+        redundantCalls_++;
+        return false;
+    }
+    enabledCaps_[capability] = newVal;
+
+    if (enabled)
+        glEnable(capability);
+    else
+        glDisable(capability);
+
+    stateChanges_++;
+    return true;
+#else
+    return false;
+#endif
+}
+
+int rRenderStateCache::IsEnabled(int capability) const
+{
+#ifndef DEDICATED
+    // Check dedicated fields first
+    if (capability == GL_BLEND)
+        return initialized_ ? (blendEnabled_ ? 1 : 0) : -1;
+    if (capability == GL_DEPTH_TEST)
+        return initialized_ ? (depthTestEnabled_ ? 1 : 0) : -1;
+    if (capability == GL_CULL_FACE)
+        return initialized_ ? (cullFaceEnabled_ ? 1 : 0) : -1;
+    if (capability == GL_SCISSOR_TEST)
+        return initialized_ ? (scissorTestEnabled_ ? 1 : 0) : -1;
+
+    // Generic map
+    auto it = enabledCaps_.find(capability);
+    if (it != enabledCaps_.end())
+        return it->second;
+#endif
+    return -1;
+}
+
+//-----------------------------------------------------------------------------
+// Line width
+//-----------------------------------------------------------------------------
+
+void rRenderStateCache::SetLineWidth(float width)
+{
+#ifndef DEDICATED
+    if (lineWidth_ >= 0 && std::abs(lineWidth_ - width) < 0.001f)
+    {
+        redundantCalls_++;
+        return;
+    }
+    glLineWidth(width);
+    lineWidth_ = width;
+    stateChanges_++;
+#endif
+}
+
+//-----------------------------------------------------------------------------
+// Clear color
+//-----------------------------------------------------------------------------
+
+bool rRenderStateCache::SetClearColor(float r, float g, float b, float a)
+{
+#ifndef DEDICATED
+    if (clearColorValid_ &&
+        std::abs(clearR_ - r) < 0.001f &&
+        std::abs(clearG_ - g) < 0.001f &&
+        std::abs(clearB_ - b) < 0.001f &&
+        std::abs(clearA_ - a) < 0.001f)
+    {
+        redundantCalls_++;
+        return false;
+    }
+    glClearColor(r, g, b, a);
+    clearR_ = r;
+    clearG_ = g;
+    clearB_ = b;
+    clearA_ = a;
+    clearColorValid_ = true;
+    stateChanges_++;
+    return true;
+#else
+    return false;
 #endif
 }
 

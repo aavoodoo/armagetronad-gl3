@@ -30,6 +30,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 #include "rRenderBucket.h"
 #include <cstdint>
+#include <unordered_map>
 
 //! @file rRenderStateCache.h
 //! GL state caching to minimize redundant state changes.
@@ -94,6 +95,9 @@ public:
     //! Set active texture unit
     void SetActiveTexture(uint32_t unit);
 
+    //! Get bound texture for a unit
+    uint32_t GetBoundTexture(uint32_t unit = 0) const { return (unit < 8) ? boundTextures_[unit] : 0; }
+
     //-------------------------------------------------------------------------
     // Shader state
     //-------------------------------------------------------------------------
@@ -150,6 +154,68 @@ public:
 
     //! Set viewport
     void SetViewport(int x, int y, int width, int height);
+
+    //! Get cached viewport
+    void GetViewport(int vp[4]) const { vp[0] = viewportX_; vp[1] = viewportY_; vp[2] = viewportW_; vp[3] = viewportH_; }
+
+    //! Check if blend is enabled
+    bool IsBlendEnabled() const { return blendEnabled_; }
+
+    //! Check if depth test is enabled
+    bool IsDepthTestEnabled() const { return depthTestEnabled_; }
+
+    //! Check if depth write is enabled
+    bool IsDepthWriteEnabled() const { return depthWriteEnabled_; }
+
+    //! Get blend function parameters
+    void GetBlendFunc(uint32_t& src, uint32_t& dst) const { src = blendSrc_; dst = blendDst_; }
+
+    //! Get depth function
+    uint32_t GetDepthFunc() const { return depthFunc_; }
+
+    //! Check if cull face is enabled
+    bool IsCullFaceEnabled() const { return cullFaceEnabled_; }
+
+    //! Get cull mode
+    uint32_t GetCullMode() const { return cullMode_; }
+
+    //! Get front face
+    uint32_t GetFrontFace() const { return frontFace_; }
+
+    //! Get line width
+    float GetLineWidth() const { return lineWidth_; }
+
+    //! Check if scissor test is enabled
+    bool IsScissorTestEnabled() const { return scissorTestEnabled_; }
+
+    //! Get scissor box
+    void GetScissor(int box[4]) const { box[0] = scissorX_; box[1] = scissorY_; box[2] = scissorW_; box[3] = scissorH_; }
+
+    //-------------------------------------------------------------------------
+    // Generic capability state (glEnable/glDisable)
+    //-------------------------------------------------------------------------
+
+    //! Set enabled state for a GL capability. Returns true if state changed.
+    //! Known capabilities (GL_BLEND, GL_DEPTH_TEST, GL_CULL_FACE, GL_SCISSOR_TEST)
+    //! are routed to their dedicated methods. Others use a generic map.
+    bool SetEnabled(int capability, bool enabled);
+
+    //! Check if capability is enabled. Returns -1 if unknown, 0 if disabled, 1 if enabled.
+    int IsEnabled(int capability) const;
+
+    //-------------------------------------------------------------------------
+    // Line width
+    //-------------------------------------------------------------------------
+
+    //! Set line width (cached)
+    void SetLineWidth(float width);
+
+    //-------------------------------------------------------------------------
+    // Clear color
+    //-------------------------------------------------------------------------
+
+    //! Set clear color (cached). Returns true if state changed.
+    bool SetClearColor(float r, float g, float b, float a);
 
     //-------------------------------------------------------------------------
     // High-level state
@@ -208,6 +274,16 @@ private:
     int scissorX_, scissorY_, scissorW_, scissorH_;
 
     int viewportX_, viewportY_, viewportW_, viewportH_;
+
+    // Generic capability state (for caps not tracked by dedicated fields)
+    std::unordered_map<int, int> enabledCaps_;
+
+    // Line width
+    float lineWidth_;
+
+    // Clear color
+    bool clearColorValid_;
+    float clearR_, clearG_, clearB_, clearA_;
 
     // Validity flags (state is unknown until first set)
     bool initialized_;

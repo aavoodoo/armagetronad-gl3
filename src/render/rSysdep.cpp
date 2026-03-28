@@ -48,7 +48,9 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "tRecorder.h"
 #include "rTextureRenderTarget.h"
 #include "tBackgroundProcess.h"
+#ifndef DEDICATED
 #include "rRenderQueue.h"
+#endif
 #include <memory>
 #include <vector>
 

@@ -42,7 +42,9 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "gAIBase.h"
 #include "gTutorial.h"
 #include "rSysdep.h"
+#ifndef DEDICATED
 #include "rFrameLifecycle.h"
+#endif
 #include "rFont.h"
 #include "uMenu.h"
 #include "nConfig.h"
@@ -839,7 +841,9 @@ static gCycle *Cycle(int id){
 #endif
 
 #include "rRender.h"
+#ifndef DEDICATED
 #include "rFrameLifecycle.h"
+#endif
 
 
 

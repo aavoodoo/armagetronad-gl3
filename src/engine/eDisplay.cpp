@@ -54,6 +54,7 @@ static tSettingItem<REAL> f_m("FLOOR_MIRROR_INT",sr_floorMirror_strength);
 #include "rZoneRenderer.h"
 #include "rGL3Render.h"
 #include "rRenderQueue.h"
+#include "rRenderStateCache.h"
 #include "rVertex.h"
 #include "eWall.h"
 #include "eAdvWall.h"
@@ -174,7 +175,8 @@ static void finite_xy_plane( const eCoord &pos,const eCoord &dir,REAL h, eRectan
     // Fan vertices: v0 (center), v1(lx,ly), v2(lx,hy), v3(hx,hy), v4(hx,ly), v5(lx,ly)
     // Triangles: (v0,v1,v2), (v0,v2,v3), (v0,v3,v4), (v0,v4,v5)
 
-    // Get current texture and color
+    // Get current texture — must query GL because callers bind textures
+    // via rITexture::Select() which bypasses the state cache.
     GLint textureId = 0;
     glGetIntegerv(GL_TEXTURE_BINDING_2D, &textureId);
 
@@ -260,8 +262,14 @@ static void infinity_xy_plane(eCoord const & pos, const eCoord &dir,REAL h=0,
         // only worked as a fixed-function "infinity" trick.  In the modern renderer
         // those coords are treated as real world-space positions (≈origin), making
         // the floor invisible.  Simulate infinity with a large-radius rectangle
-        // centered on the camera position so it covers all visible directions.
-        REAL largeRadius = se_GridSize() * 50.0f;
+        // centered on the camera position, extending well beyond the arena bounds.
+        const tRectangle& bounds = eWallRim::GetBounds();
+        REAL maxEdge = std::max({
+            std::abs(bounds.GetLow().x), std::abs(bounds.GetLow().y),
+            std::abs(bounds.GetHigh().x), std::abs(bounds.GetHigh().y),
+            1.0f
+        });
+        REAL largeRadius = maxEdge * 10.0f;
         eRectangle largeRect;
         largeRect.Include( eCoord(pos.x - largeRadius, pos.y - largeRadius) );
         largeRect.Include( eCoord(pos.x + largeRadius, pos.y + largeRadius) );

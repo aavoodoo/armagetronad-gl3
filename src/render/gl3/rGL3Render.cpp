@@ -30,7 +30,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #ifndef DEDICATED
 
 #include "rGL3Render.h"
-#include "rRenderState.h"
+#include "rRenderStateCache.h"
 #include "rRenderStateCache.h"
 #include "rRenderQueue.h"
 #include "rTexture.h"
@@ -623,8 +623,7 @@ void gl3Renderer::OnContextLost()
     // GPU resources are freed by driver on context loss, so delete immediately
     rResourceDeferredDelete::Instance().Clear();
 
-    // 4. Invalidate render state caches
-    rRenderState::Get().Invalidate();
+    // 4. Invalidate render state cache
     rRenderStateCache::Instance().Invalidate();
 
     // 5. Release render queue GPU resources
@@ -656,8 +655,7 @@ void gl3Renderer::OnContextRestored()
     // Step 3: Recreate all textures
     rITexture::LoadAll(); // Iterates global texture list, recreates each
 
-    // Step 4: Invalidate state caches to force re-upload
-    rRenderState::Get().Invalidate();
+    // Step 4: Invalidate state cache to force re-upload
     rRenderStateCache::Instance().Invalidate();
 
     // Step 5: Mark context as restored
@@ -1020,56 +1018,38 @@ void gl3Renderer::DisableState(int capability)
 
 void gl3Renderer::BlendFunc(int sfactor, int dfactor)
 {
-    if (rRenderState::Get().SetBlendFunc(sfactor, dfactor))
-    {
-        End(true);
-        glBlendFunc(sfactor, dfactor);
-    }
+    End(true);
+    rRenderStateCache::Instance().SetBlendFunc(sfactor, dfactor);
 }
 
 void gl3Renderer::DepthFunc(int func)
 {
-    if (rRenderState::Get().SetDepthFunc(func))
-    {
-        End(true);
-        glDepthFunc(func);
-    }
+    End(true);
+    rRenderStateCache::Instance().SetDepthFunc(func);
 }
 
 void gl3Renderer::DepthMask(bool write)
 {
-    if (rRenderState::Get().SetDepthMask(write))
-    {
-        End(true);
-        glDepthMask(write ? GL_TRUE : GL_FALSE);
-    }
+    End(true);
+    rRenderStateCache::Instance().SetDepthWrite(write);
 }
 
 void gl3Renderer::CullFace(int face)
 {
-    if (rRenderState::Get().SetCullFace(face))
-    {
-        End(true);
-        glCullFace(face);
-    }
+    End(true);
+    rRenderStateCache::Instance().SetCullMode(face);
 }
 
 void gl3Renderer::FrontFace(int mode)
 {
-    if (rRenderState::Get().SetFrontFace(mode))
-    {
-        End(true);
-        glFrontFace(mode);
-    }
+    End(true);
+    rRenderStateCache::Instance().SetFrontFace(mode);
 }
 
 void gl3Renderer::LineWidth(REAL width)
 {
-    if (rRenderState::Get().SetLineWidth(width))
-    {
-        End(true);
-        glLineWidth(width);
-    }
+    End(true);
+    rRenderStateCache::Instance().SetLineWidth(width);
 }
 
 void gl3Renderer::PointSize(REAL size)
@@ -1101,6 +1081,8 @@ void gl3Renderer::ColorMask(bool r, bool g, bool b, bool a)
 void gl3Renderer::Viewport(int x, int y, int width, int height)
 {
     End(true);
+    // Direct GL call — multiple code paths (rRenderQueue HUD phase, rBloomRenderer,
+    // rSysdep) call glViewport directly, so the cache would go stale.
     glViewport(x, y, width, height);
 }
 
@@ -1134,10 +1116,7 @@ void gl3Renderer::Clear(bool color, bool depth, bool stencil)
 
 void gl3Renderer::ClearColor(REAL r, REAL g, REAL b, REAL a)
 {
-    if (rRenderState::Get().SetClearColor(r, g, b, a))
-    {
-        glClearColor(r, g, b, a);
-    }
+    rRenderStateCache::Instance().SetClearColor(r, g, b, a);
 }
 
 void gl3Renderer::ClearDepth(REAL depth)
@@ -1212,13 +1191,6 @@ void gl3Renderer::Material(int face, int pname, const REAL* params)
     ubosDirty_ = true;
 }
 
-void gl3Renderer::ShadeModel(int mode)
-{
-    // Flat/smooth shading is handled differently in GL3
-    // For now, we always use smooth shading
-    (void)mode;
-}
-
 void gl3Renderer::Normal(REAL x, REAL y, REAL z)
 {
     batch_.Normal(x, y, z);
@@ -1235,31 +1207,36 @@ gl3Renderer::AttribState gl3Renderer::SaveAttribState() const
     state.alphaRef = alphaRef_;
     state.alphaFunc = alphaFunc_;
 
-    // Query GL state for other attributes
-    state.blendEnabled = glIsEnabled(GL_BLEND) == GL_TRUE;
-    state.depthTestEnabled = glIsEnabled(GL_DEPTH_TEST) == GL_TRUE;
-    state.cullFaceEnabled = glIsEnabled(GL_CULL_FACE) == GL_TRUE;
+    // Read from unified state cache instead of querying GPU (avoids pipeline stalls)
+    const rRenderStateCache& cache = rRenderStateCache::Instance();
+    int val;
+    val = cache.IsEnabled(GL_BLEND);
+    state.blendEnabled = (val > 0);
+    val = cache.IsEnabled(GL_DEPTH_TEST);
+    state.depthTestEnabled = (val > 0);
+    val = cache.IsEnabled(GL_CULL_FACE);
+    state.cullFaceEnabled = (val > 0);
 
-    glGetIntegerv(GL_BLEND_SRC, &state.blendSrc);
-    glGetIntegerv(GL_BLEND_DST, &state.blendDst);
-    glGetIntegerv(GL_DEPTH_FUNC, &state.depthFunc);
+    // Read all remaining state from the unified cache (zero GPU queries)
+    uint32_t bsrc, bdst;
+    cache.GetBlendFunc(bsrc, bdst);
+    state.blendSrc = static_cast<int>(bsrc);
+    state.blendDst = static_cast<int>(bdst);
+    state.depthFunc = static_cast<int>(cache.GetDepthFunc());
+    state.depthMask = cache.IsDepthWriteEnabled();
+    state.cullFace = static_cast<int>(cache.GetCullMode());
+    state.frontFace = static_cast<int>(cache.GetFrontFace());
+    state.lineWidth = cache.GetLineWidth();
 
-    GLboolean dm;
-    glGetBooleanv(GL_DEPTH_WRITEMASK, &dm);
-    state.depthMask = (dm == GL_TRUE);
-
-    glGetIntegerv(GL_CULL_FACE_MODE, &state.cullFace);
-    glGetIntegerv(GL_FRONT_FACE, &state.frontFace);
-    glGetFloatv(GL_LINE_WIDTH, &state.lineWidth);
-
-    // ITERATION 8: Save additional GL state for complete push/pop
     #ifndef DEDICATED
-    glGetIntegerv(GL_ACTIVE_TEXTURE, &state.activeTexture);
-    glGetIntegerv(GL_VERTEX_ARRAY_BINDING, (GLint*)&state.vao);
-    glGetIntegerv(GL_CURRENT_PROGRAM, (GLint*)&state.program);
+    state.activeTexture = GL_TEXTURE0;
+    state.vao = cache.GetCurrentVAO();
+    state.program = cache.GetCurrentProgram();
+    // Scissor state has direct GL callers that bypass the cache — query GL
     state.scissorTest = glIsEnabled(GL_SCISSOR_TEST) == GL_TRUE;
     glGetIntegerv(GL_SCISSOR_BOX, state.scissorBox);
 
+    // Vertex attrib arrays not cached — GL query
     for (int i = 0; i < 8; ++i)
     {
         GLint enabled = 0;
@@ -1280,46 +1257,27 @@ void gl3Renderer::RestoreAttribState(const AttribState& state)
     alphaRef_ = state.alphaRef;
     alphaFunc_ = state.alphaFunc;
 
-    // Restore GL state
-    if (state.blendEnabled)
-        glEnable(GL_BLEND);
-    else
-        glDisable(GL_BLEND);
+    // Restore GL state through the cache (keeps cache in sync, avoids redundant calls)
+    rRenderStateCache& cache = rRenderStateCache::Instance();
+    cache.SetBlend(state.blendEnabled);
+    cache.SetDepthTest(state.depthTestEnabled);
+    cache.SetCullFace(state.cullFaceEnabled);
+    cache.SetBlendFunc(state.blendSrc, state.blendDst);
+    cache.SetDepthFunc(state.depthFunc);
+    cache.SetDepthWrite(state.depthMask);
+    cache.SetCullMode(state.cullFace);
+    cache.SetFrontFace(state.frontFace);
+    cache.SetLineWidth(state.lineWidth);
 
-    if (state.depthTestEnabled)
-        glEnable(GL_DEPTH_TEST);
-    else
-        glDisable(GL_DEPTH_TEST);
-
-    if (state.cullFaceEnabled)
-        glEnable(GL_CULL_FACE);
-    else
-        glDisable(GL_CULL_FACE);
-
-    glBlendFunc(state.blendSrc, state.blendDst);
-    glDepthFunc(state.depthFunc);
-    glDepthMask(state.depthMask ? GL_TRUE : GL_FALSE);
-    glCullFace(state.cullFace);
-    glFrontFace(state.frontFace);
-    glLineWidth(state.lineWidth);
-
-    // ITERATION 8: Restore additional GL state
     #ifndef DEDICATED
-    glActiveTexture(state.activeTexture);
-    glBindVertexArray(state.vao);
-    glUseProgram(state.program);
+    cache.SetActiveTexture(state.activeTexture - GL_TEXTURE0);
+    cache.BindVAO(state.vao);
+    cache.UseProgram(state.program);
+    cache.SetScissorTest(state.scissorTest);
+    cache.SetScissor(state.scissorBox[0], state.scissorBox[1],
+                     state.scissorBox[2], state.scissorBox[3]);
 
-    if (state.scissorTest)
-    {
-        glEnable(GL_SCISSOR_TEST);
-    }
-    else
-    {
-        glDisable(GL_SCISSOR_TEST);
-    }
-    glScissor(state.scissorBox[0], state.scissorBox[1],
-              state.scissorBox[2], state.scissorBox[3]);
-
+    // Vertex attrib arrays not tracked by cache — restore directly
     for (int i = 0; i < 8; ++i)
     {
         if (state.vertexAttribEnabled[i])
@@ -1332,9 +1290,6 @@ void gl3Renderer::RestoreAttribState(const AttribState& state)
         }
     }
     #endif
-
-    // Invalidate render state cache since we changed GL state directly
-    rRenderState::Get().Invalidate();
 }
 
 // ITERATION 2: Removed fixed stack depth limit for robustness
@@ -1482,22 +1437,6 @@ void gl3Renderer::InterleavedArrays(int format, int stride, const void* pointer)
 }
 
 // State queries
-void gl3Renderer::GetFloatv(int pname, float* params)
-{
-    if (pname == GL_MODELVIEW_MATRIX)
-    {
-        memcpy(params, modelviewStack_.Get(), 16 * sizeof(float));
-    }
-    else if (pname == GL_PROJECTION_MATRIX)
-    {
-        memcpy(params, projectionStack_.Get(), 16 * sizeof(float));
-    }
-    else
-    {
-        glGetFloatv(pname, params);
-    }
-}
-
 void gl3Renderer::GetModelviewMatrix(float* matrix)
 {
     memcpy(matrix, modelviewStack_.Get(), 16 * sizeof(float));
@@ -1520,17 +1459,6 @@ void gl3Renderer::GetColor(float* color)
     color[1] = currentColor_[1];
     color[2] = currentColor_[2];
     color[3] = currentColor_[3];
-}
-
-void gl3Renderer::GetIntegerv(int pname, int* params)
-{
-    // Return our shader-supported clip plane count
-    if (pname == GL_MAX_CLIP_PLANES)
-    {
-        *params = GL3_MAX_CLIP_PLANES;
-        return;
-    }
-    glGetIntegerv(pname, params);
 }
 
 bool gl3Renderer::IsEnabled(int capability)
@@ -1695,14 +1623,8 @@ void gl3Renderer::SetCapabilityState(int capability, bool enabled)
     }
     else
     {
-        // Pass through to GL for other states
-        if (rRenderState::Get().SetEnabled(capability, enabled))
-        {
-            if (enabled)
-                glEnable(capability);
-            else
-                glDisable(capability);
-        }
+        // Pass through to unified state cache for other states
+        rRenderStateCache::Instance().SetEnabled(capability, enabled);
     }
 }
 

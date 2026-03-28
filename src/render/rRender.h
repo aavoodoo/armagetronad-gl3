@@ -138,21 +138,9 @@ public:
     virtual void ClearColor(REAL r, REAL g, REAL b, REAL a) = 0;
     virtual void ClearDepth(REAL depth) = 0;
 
-    // Shader support stubs (S6.5) - default implementations for fixed-function
-    virtual bool SupportsShaders() const { return false; }
-    virtual int CreateShader(const char* /*vertSrc*/, const char* /*fragSrc*/) { return -1; }
-    virtual void DeleteShader(int /*shaderId*/) {}
-    virtual void UseShader(int /*shaderId*/) {}
-    virtual void SetUniformInt(int /*shaderId*/, const char* /*name*/, int /*value*/) {}
-    virtual void SetUniformFloat(int /*shaderId*/, const char* /*name*/, REAL /*value*/) {}
-    virtual void SetUniformVec3(int /*shaderId*/, const char* /*name*/, REAL /*x*/, REAL /*y*/, REAL /*z*/) {}
-    virtual void SetUniformVec4(int /*shaderId*/, const char* /*name*/, REAL /*x*/, REAL /*y*/, REAL /*z*/, REAL /*w*/) {}
-    virtual void SetUniformMatrix4(int /*shaderId*/, const char* /*name*/, const REAL* /*matrix*/) {}
-
     // Fixed-function lighting (S7A.0) - stubs with default no-op for dedicated/ES
     virtual void Light(int /*light*/, int /*pname*/, const REAL* /*params*/) {}
     virtual void Material(int /*face*/, int /*pname*/, const REAL* /*params*/) {}
-    virtual void ShadeModel(int /*mode*/) {}
     virtual void Normal(REAL /*x*/, REAL /*y*/, REAL /*z*/) {}
 
     // Attribute stack (S7A.0) - stubs for legacy code
@@ -171,12 +159,10 @@ public:
     virtual void InterleavedArrays(int /*format*/, int /*stride*/, const void* /*pointer*/) {}
 
     // State queries (S7A.1)
-    virtual void GetFloatv(int /*pname*/, float* /*params*/) {}
     virtual void GetModelviewMatrix(float* /*matrix*/) {}
     virtual void GetProjectionMatrix(float* /*matrix*/) {}
     virtual void GetMVPMatrix(float* /*matrix*/) {}
     virtual void GetColor(float* /*color*/) {}
-    virtual void GetIntegerv(int /*pname*/, int* /*params*/) {}
     virtual bool IsEnabled(int /*capability*/) { return false; }
 
     // Clip planes (S7B.4)
@@ -517,10 +503,6 @@ inline void RenderMaterial(int face, int pname, const REAL* params){
     renderer->Material(face,pname,params);
 }
 
-inline void RenderShadeModel(int mode){
-    renderer->ShadeModel(mode);
-}
-
 inline void RenderNormal(REAL x, REAL y, REAL z){
     renderer->Normal(x,y,z);
 }
@@ -571,10 +553,6 @@ inline void RenderInterleavedArrays(int format, int stride, const void* pointer)
     renderer->InterleavedArrays(format,stride,pointer);
 }
 
-inline void RenderGetFloatv(int pname, float* params){
-    renderer->GetFloatv(pname,params);
-}
-
 inline void RenderGetModelviewMatrix(float* matrix){
     renderer->GetModelviewMatrix(matrix);
 }
@@ -589,10 +567,6 @@ inline void RenderGetMVPMatrix(float* matrix){
 
 inline void RenderGetColor(float* color){
     renderer->GetColor(color);
-}
-
-inline void RenderGetIntegerv(int pname, int* params){
-    renderer->GetIntegerv(pname, params);
 }
 
 inline bool RenderIsEnabled(int capability){
@@ -637,10 +611,6 @@ inline void RenderMaterial(rMaterialFace face, rMaterialProperty pname, const RE
     renderer->Material(ToGL(face), ToGL(pname), params);
 }
 
-inline void RenderShadeModel(rShadeModel mode){
-    renderer->ShadeModel(ToGL(mode));
-}
-
 inline void RenderLight(int light, rLightParam pname, const REAL* params){
     renderer->Light(light, ToGL(pname), params);
 }
@@ -675,13 +645,6 @@ inline void RenderHint(rHintTarget target, rHintMode mode){
     renderer->Hint(ToGL(target), ToGL(mode));
 }
 
-inline int RenderGetMaxClipPlanes(){
-    GLint maxPlanes = 6;  // OpenGL minimum requirement
-    renderer->GetIntegerv(GL_MAX_CLIP_PLANES, &maxPlanes);
-    // Cap at 6 since rCapability only supports ClipPlane0-5
-    if (maxPlanes > 6) maxPlanes = 6;
-    return maxPlanes;
-}
 #endif // DEDICATED
 
 // Texture wrappers (S9.0)

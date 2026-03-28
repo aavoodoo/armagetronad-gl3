@@ -153,7 +153,6 @@ librender_a_SOURCES=${render_extra} render/rConsole.cpp render/rConsoleGraph.cpp
 	render/rTextureRenderTarget.cpp render/rTextureRenderTarget.h render/rGLuintObject.cpp render/rGLuintObject.h \
 	render/rWindow.h render/rWindow.cpp render/rGLContext.h \
 	render/rWindowSDL.h render/rWindowSDL.cpp render/rWindowNull.h \
-	render/gl3/utilities/rRenderState.h render/gl3/utilities/rRenderState.cpp \
 	render/rFontInterface.h render/gl3/fonts/rFontSTB.h render/gl3/fonts/rFontSTB.cpp \
 	render/rFontAtlas.h \
 	render/gl3/fonts/rMSDF.h render/gl3/fonts/rMSDF.cpp \

@@ -2,10 +2,12 @@
 #include "rScreen.h"
 #include "rRender.h"
 #include "rVertex.h"
+#ifndef DEDICATED
 #include "rRenderQueue.h"
-#include "rGL.h"
 #include "rZoneRenderer.h"
 #include "rBloomRenderer.h"
+#endif
+#include "rGL.h"
 #include "zShape.h"
 #include "gCycle.h"
 #include "gParser.h"

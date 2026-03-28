@@ -40,7 +40,9 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "tSysTime.h"
 #include "uMenu.h"
 #include "rSysdep.h"
+#ifndef DEDICATED
 #include "rFrameLifecycle.h"
+#endif
 #include "rScreen.h"
 #include "rViewport.h"
 #include "rTexture.h"

@@ -33,7 +33,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "rBufferManager.h"
 #include "rShader.h"
 #include "rRender.h"
-#include "rRenderState.h"
+#include "rRenderStateCache.h"
 #endif
 
 rModelMesh::rModelMesh()
@@ -267,6 +267,6 @@ void rModelMesh::Render()
     glBindVertexArray(0);
 
     // Invalidate render state cache since VBO rendering may have changed GL state
-    rRenderState::Get().Invalidate();
+    rRenderStateCache::Instance().Invalidate();
 #endif
 }

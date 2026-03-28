@@ -32,9 +32,11 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "tConfiguration.h"
 #include "tConsole.h"
 #include "tLocale.h"
+#ifndef DEDICATED
 #include "rVertex.h"
 #include "gl3/utilities/rRenderBucket.h"
 #include "gl3/utilities/rRenderQueue.h"
+#endif
 
 #include <fstream>
 #include <cstring>
