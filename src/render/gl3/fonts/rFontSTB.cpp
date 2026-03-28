@@ -1203,54 +1203,86 @@ void rFontSTB::Render(const char* text)
     }
     else
     {
-        // Legacy mode: immediate mode rendering (VBO-backed via rImmediateBatch).
-        // Must stay immediate — vertices are in local text coords and need the
-        // caller's MVP applied by the GPU at draw time.
-        RenderEnableState(GL_TEXTURE_2D);
-        BeginQuads();
+        // Legacy fallback: use RenderBatched with identity transform.
+        // This path should not be reached — rFontContainer calls RenderBatched directly.
+        float color[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+        RenderGetColor(color);
+        RenderBatched(text, 0, 0, 1.0f, 1.0f, color);
+    }
+}
 
-        float x = 0;
-        float baseline = 0;
-        unsigned int prevCodepoint = 0;
+void rFontSTB::RenderBatched(const char* text, float ndcX, float ndcY,
+                             float scaleX, float scaleY, const float color[4])
+{
+#ifndef DEDICATED
+    if (!valid_ || !text || !*text)
+        return;
 
-        while (*text)
+    // Ensure font atlas texture is bound for texture ID query
+    glBindTexture(GL_TEXTURE_2D, textureId_);
+
+    uint8_t cr = static_cast<uint8_t>(color[0] * 255.0f);
+    uint8_t cg = static_cast<uint8_t>(color[1] * 255.0f);
+    uint8_t cb = static_cast<uint8_t>(color[2] * 255.0f);
+    uint8_t ca = static_cast<uint8_t>(color[3] * 255.0f);
+
+    std::vector<rVertex20> glyphVerts;
+    glyphVerts.reserve(256);
+
+    float x = 0;
+    float baseline = 0;
+    unsigned int prevCodepoint = 0;
+
+    const char* p = text;
+    while (*p)
+    {
+        unsigned int codepoint = DecodeUTF8(p);
+        if (codepoint == 0)
+            break;
+
+        if (prevCodepoint != 0)
         {
-            unsigned int codepoint = DecodeUTF8(text);
-            if (codepoint == 0)
-                break;
-
-            if (prevCodepoint != 0)
-            {
-                x += GetKerning(prevCodepoint, codepoint);
-            }
-
-            rGlyphMetrics metrics;
-            if (GetGlyphMetrics(codepoint, metrics) && metrics.width > 0)
-            {
-                float x0 = x + metrics.bearingX;
-                float y0 = baseline + metrics.bearingY;
-                float x1 = x0 + metrics.width;
-                float y1 = y0 - metrics.height;
-
-                TexCoord(metrics.texU0, metrics.texV0);
-                Vertex(x0, y0);
-
-                TexCoord(metrics.texU1, metrics.texV0);
-                Vertex(x1, y0);
-
-                TexCoord(metrics.texU1, metrics.texV1);
-                Vertex(x1, y1);
-
-                TexCoord(metrics.texU0, metrics.texV1);
-                Vertex(x0, y1);
-            }
-
-            x += metrics.advance;
-            prevCodepoint = codepoint;
+            x += GetKerning(prevCodepoint, codepoint);
         }
 
-        RenderEnd();
+        rGlyphMetrics metrics;
+        if (GetGlyphMetrics(codepoint, metrics) && metrics.width > 0)
+        {
+            float lx = x + metrics.bearingX;
+            float ty = baseline + metrics.bearingY;
+            float rx = lx + metrics.width;
+            float by = ty - metrics.height;
+
+            // Pre-transform from glyph pixels to NDC
+            float nx0 = ndcX + lx * scaleX;
+            float ny0 = ndcY + ty * scaleY;
+            float nx1 = ndcX + rx * scaleX;
+            float ny1 = ndcY + by * scaleY;
+
+            rVertex20 q0(nx0, ny0, 0, cr, cg, cb, ca, metrics.texU0, metrics.texV0);
+            rVertex20 q1(nx1, ny0, 0, cr, cg, cb, ca, metrics.texU1, metrics.texV0);
+            rVertex20 q2(nx1, ny1, 0, cr, cg, cb, ca, metrics.texU1, metrics.texV1);
+            rVertex20 q3(nx0, ny1, 0, cr, cg, cb, ca, metrics.texU0, metrics.texV1);
+
+            glyphVerts.push_back(q0);
+            glyphVerts.push_back(q1);
+            glyphVerts.push_back(q2);
+            glyphVerts.push_back(q0);
+            glyphVerts.push_back(q2);
+            glyphVerts.push_back(q3);
+        }
+
+        x += metrics.advance;
+        prevCodepoint = codepoint;
     }
+
+    if (!glyphVerts.empty())
+    {
+        rRemapVerticesToFullscreen(glyphVerts.data(), glyphVerts.size());
+        rRenderStateKey state = rRenderStateKey::HUD(textureId_, rBlendMode::Alpha);
+        rRenderQueue::Instance().Submit(rRenderPhase::HUD, state, glyphVerts.data(), glyphVerts.size());
+    }
+#endif
 }
 
 float rFontSTB::GetKerning(unsigned int left, unsigned int right)

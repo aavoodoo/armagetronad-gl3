@@ -71,18 +71,6 @@ rRenderer::~rRenderer(){
         renderer = 0;
 }
 
-void rRenderer::TexVertex(REAL x, REAL y, REAL z,
-                          REAL u, REAL v){
-    TexCoord(u,v);
-    Vertex(x,y,z);
-}
-
-void rRenderer::Line(REAL x1, REAL y1, REAL z1,
-                     REAL x2, REAL y2, REAL z2){
-    BeginLines();
-    Vertex(x1,y1,z1);
-    Vertex(x2,y2,z2);
-}
 
 void rRenderer::SetFlag(flag f, bool c)
 {

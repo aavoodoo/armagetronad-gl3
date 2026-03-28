@@ -1092,7 +1092,6 @@ public:
         REAL g = rgb[1]/15.0;
         REAL b = rgb[2]/15.0;
         se_MakeColorValid(r, g, b, 1.0f);
-        RenderEnd();
         {
             uint8_t cr = static_cast<uint8_t>(r * 255.0f);
             uint8_t cg = static_cast<uint8_t>(g * 255.0f);

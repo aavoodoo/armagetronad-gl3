@@ -38,7 +38,7 @@ Generalized texture atlas with rectangle packing and multi-channel support
 #include <algorithm>
 
 #ifndef DEDICATED
-#include "rGL.h"
+#include "rRender.h"
 #endif
 
 //! Atlas configuration parameters
@@ -278,7 +278,7 @@ rTextureAtlas<Pixel, Packer>::~rTextureAtlas()
 #ifndef DEDICATED
     if (textureId_ != 0)
     {
-        glDeleteTextures(1, &textureId_);
+        RenderDeleteTexture(textureId_);
     }
 #endif
 }
@@ -289,20 +289,20 @@ void rTextureAtlas<Pixel, Packer>::createTexture()
 #ifndef DEDICATED
     if (textureId_ == 0)
     {
-        glGenTextures(1, &textureId_);
+        textureId_ = RenderGenTexture();
     }
 
-    glBindTexture(GL_TEXTURE_2D, textureId_);
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    RenderBindTexture(GL_TEXTURE_2D, textureId_);
+    RenderPixelStorei(GL_UNPACK_ALIGNMENT, 1);
 
-    glTexImage2D(GL_TEXTURE_2D, 0, traits::internalFormat,
+    RenderTexImage2D(GL_TEXTURE_2D, 0, traits::internalFormat,
                  width_, height_, 0, traits::format,
                  GL_UNSIGNED_BYTE, data_.data());
 
     setupTextureParams();
 
     // Flush to ensure texture data is committed to GPU before use
-    glFlush();
+    RenderFlush();
 #endif
 }
 
@@ -310,10 +310,10 @@ template <typename Pixel, typename Packer>
 void rTextureAtlas<Pixel, Packer>::setupTextureParams()
 {
 #ifndef DEDICATED
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    RenderTexParameter(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    RenderTexParameter(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    RenderTexParameter(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    RenderTexParameter(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 #endif
 }
 
@@ -321,10 +321,10 @@ template <typename Pixel, typename Packer>
 void rTextureAtlas<Pixel, Packer>::uploadFullTexture()
 {
 #ifndef DEDICATED
-    glBindTexture(GL_TEXTURE_2D, textureId_);
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    RenderBindTexture(GL_TEXTURE_2D, textureId_);
+    RenderPixelStorei(GL_UNPACK_ALIGNMENT, 1);
 
-    glTexImage2D(GL_TEXTURE_2D, 0, traits::internalFormat,
+    RenderTexImage2D(GL_TEXTURE_2D, 0, traits::internalFormat,
                  width_, height_, 0, traits::format,
                  GL_UNSIGNED_BYTE, data_.data());
 #endif
@@ -401,12 +401,12 @@ void rTextureAtlas<Pixel, Packer>::upload(int x, int y, int w, int h, const Pixe
 
 #ifndef DEDICATED
     // Update GPU texture
-    glBindTexture(GL_TEXTURE_2D, textureId_);
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    glTexSubImage2D(GL_TEXTURE_2D, 0, x, y, w, h,
+    RenderBindTexture(GL_TEXTURE_2D, textureId_);
+    RenderPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    RenderTexSubImage2D(GL_TEXTURE_2D, 0, x, y, w, h,
                     traits::format, GL_UNSIGNED_BYTE, pixelData);
     // Flush to ensure glyph data is committed to GPU
-    glFlush();
+    RenderFlush();
 #endif
 }
 

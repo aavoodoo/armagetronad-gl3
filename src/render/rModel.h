@@ -48,8 +48,6 @@ public:
     Vec3 operator*(REAL y){return Vec3(x[0]*y,x[1]*y,x[2]*y);}
     void operator+=(const Vec3 &y){x[0]+=y.x[0];x[1]+=y.x[1];x[2]+=y.x[2];}
 
-    void RenderVertex();
-    void RenderNormal();
 };
 
 class rModelFace{

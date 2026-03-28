@@ -163,8 +163,8 @@ librender_a_SOURCES=${render_extra} render/rConsole.cpp render/rConsoleGraph.cpp
 	render/gl3/rGL3Render.h render/gl3/rGL3Render.cpp \
 	render/gl3/utilities/rSpriteBatch.h render/gl3/utilities/rSpriteBatch.cpp \
 	render/rRenderConfig.h \
-	render/rModelMesh.h render/rModelMesh.cpp \
-	render/rStaticMesh.h render/rStaticMesh.cpp \
+	render/rModelMesh.h render/gl3/rModelMesh.cpp \
+	render/rStaticMesh.h render/gl3/rStaticMesh.cpp \
 	render/gl3/geometry/rGeometryCollector.h render/gl3/geometry/rGeometryCollector.cpp \
 	render/gl3/utilities/rInstancedMesh.h render/gl3/utilities/rInstancedMesh.cpp \
 	render/rPackedVertex.h \

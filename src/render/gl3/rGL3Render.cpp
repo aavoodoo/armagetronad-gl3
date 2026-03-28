@@ -776,20 +776,6 @@ void gl3Renderer::TexCoord(REAL u, REAL v, REAL w, REAL t)
     textureEnabled_ = true;
 }
 
-void gl3Renderer::TexVertex(REAL x, REAL y, REAL z, REAL u, REAL v)
-{
-    // Route to geometry collector if active
-    if (rGeometryCollector::IsCollecting())
-    {
-        rGeometryCollector::SetTexCoord(u, v);
-        rGeometryCollector::AddVertex(x, y, z);
-    }
-
-    batch_.TexCoord(u, v);
-    batch_.Vertex(x, y, z);
-    textureEnabled_ = true;
-}
-
 void gl3Renderer::Color(REAL r, REAL g, REAL b)
 {
     currentColor_[0] = r;
@@ -875,14 +861,6 @@ void gl3Renderer::BeginPolygon()
 {
     // Polygon is basically a triangle fan
     BeginPrimitive(GL_TRIANGLE_FAN);
-}
-
-void gl3Renderer::Line(REAL x1, REAL y1, REAL z1, REAL x2, REAL y2, REAL z2)
-{
-    BeginLines();
-    Vertex(x1, y1, z1);
-    Vertex(x2, y2, z2);
-    End(true);
 }
 
 // Matrix operations
@@ -1490,24 +1468,9 @@ void gl3Renderer::AlphaFunc(int func, REAL ref)
 
 void gl3Renderer::ClipPlane(int plane, const double* equation)
 {
-    // Convert GL_CLIP_PLANEn to index
+    // Convert GL_CLIP_PLANEn to index and delegate
     int index = plane - GL_CLIP_PLANE0;
-    if (index < 0 || index >= GL3_MAX_CLIP_PLANES)
-    {
-        // Issue 10: Log warning for invalid clip plane
-        tERR_WARN("gl3Renderer::ClipPlane: invalid plane index " << index);
-        return;
-    }
-
-    // Store the plane equation as-is (in eye/screen space for map widget usage).
-    // The shader will test transformed (eye-space) vertex positions against this plane.
-    clipPlanes_[index].equation[0] = static_cast<float>(equation[0]);
-    clipPlanes_[index].equation[1] = static_cast<float>(equation[1]);
-    clipPlanes_[index].equation[2] = static_cast<float>(equation[2]);
-    clipPlanes_[index].equation[3] = static_cast<float>(equation[3]);
-
-    // Issue 4: Mark clip planes dirty for uniform caching
-    MarkUniformsDirty(DIRTY_CLIP_PLANES);
+    SetClipPlane(index, equation);
 }
 
 void gl3Renderer::SetClipPlane(int index, const double* equation)
@@ -1548,6 +1511,8 @@ void gl3Renderer::TexParameter(int target, int pname, int param)
 void gl3Renderer::BindTexture(int target, unsigned int texture)
 {
     glBindTexture(target, texture);
+    if (target == GL_TEXTURE_2D)
+        boundTexture2D_ = texture;
 }
 
 void gl3Renderer::ActiveTexture(int texture)
@@ -1561,16 +1526,19 @@ void gl3Renderer::ActiveTexture(int texture)
 
 unsigned int gl3Renderer::GetBoundTexture2D()
 {
-    GLint tex = 0;
-    glGetIntegerv(GL_TEXTURE_BINDING_2D, &tex);
-    return static_cast<unsigned int>(tex);
+    return boundTexture2D_;
 }
 
 int gl3Renderer::GetMaxTextureSize()
 {
-    GLint maxSize = 256;
-    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxSize);
-    return maxSize;
+    static int cachedMaxSize = 0;
+    if (cachedMaxSize == 0)
+    {
+        GLint maxSize = 256;
+        glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxSize);
+        cachedMaxSize = maxSize;
+    }
+    return cachedMaxSize;
 }
 
 unsigned int gl3Renderer::GenTexture()

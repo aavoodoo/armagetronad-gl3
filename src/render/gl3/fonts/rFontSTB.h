@@ -67,6 +67,8 @@ public:
     float GetTextWidth(const char* text) override;
     void GetTextBounds(const char* text, rTextBounds& bounds) override;
     void Render(const char* text) override;
+    void RenderBatched(const char* text, float ndcX, float ndcY,
+                       float scaleX, float scaleY, const float color[4]) override;
     float GetKerning(unsigned int left, unsigned int right) override;
 
     //! Get the texture atlas ID for rendering (returns active texture based on mode)

@@ -41,17 +41,6 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #define DONTDOIT
 #include "rRender.h"
 
-#ifndef DEDICATED
-
-void Vec3::RenderVertex(){
-    Vertex(x[0],x[1],x[2]);
-}
-
-void Vec3::RenderNormal(){
-    ::RenderNormal(x[0],x[1],x[2]);
-}
-#endif
-
 void rModel::Load(std::istream &in,const char *fileName){
 
 #ifndef DEDICATED

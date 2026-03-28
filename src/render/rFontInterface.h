@@ -111,6 +111,15 @@ public:
     //! @param text UTF-8 encoded text
     virtual void Render(const char* text) = 0;
 
+    //! Render text as batched HUD geometry (pre-transformed to NDC)
+    //! Submits to HUD phase queue — no matrix stack needed.
+    //! @param text UTF-8 encoded text
+    //! @param ndcX, ndcY Position in NDC (-1..1)
+    //! @param scaleX, scaleY Scale from glyph pixels to NDC (typically 2/screenWidth, 2/screenHeight)
+    //! @param color RGBA color (0..1 float)
+    virtual void RenderBatched(const char* text, float ndcX, float ndcY,
+                               float scaleX, float scaleY, const float color[4]) { Render(text); }
+
     //! Get kerning adjustment between two glyphs
     //! @param left Left codepoint
     //! @param right Right codepoint

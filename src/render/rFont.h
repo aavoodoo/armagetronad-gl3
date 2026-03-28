@@ -202,41 +202,6 @@ private:
     inline void WriteChar(FTGL_CHAR c); //!< writes a single character as it is, no automatic newline breaking
 };
 
-//! Text box class with wrapping: unlike rTextField this is designed to stay in memory all the time and only re- wrap/interpret colors if the contents change
-class rTextBox {
-public:
-    rTextBox(float size, tCoord const &pos, float width); //!< default constructor
-    void SetText(tString const &); //!< changes the text contained in the text box and re- computes contents
-    void Render(void) const; //!< renders the text
-private:
-    //! class for single font items (one line, one color)
-    class item {
-        tCoord m_pos; //!< the top- left position of the text
-        float m_size; //!< the color to be used
-        FTGL_STRING m_text; //!< the text to be rendered
-        rColor m_color; //!< the color to be used
-    public:
-        inline item(tCoord const &pos, float size, FTGL_STRING const &text, tColor const &color); //!< default constructor
-        void Render(void) const; //!< renders the text
-    };
-    float m_size; //!< the size of the font to be used
-    tCoord m_pos; //!< the top-left corner of the font
-    float m_width; //!< the width to be wrapped at
-
-    std::vector<item> m_items; //!< the split- up font items
-};
-
-//! @param pos the top- left position of the text
-//! @param size the height of the text
-//! @param text the text to be rendered
-//! @param color the color to be used
-inline rTextBox::item::item(tCoord const &pos, float size, FTGL_STRING const &text, tColor const &color) :
-        m_pos(pos),
-        m_size(size),
-        m_text(text),
-        m_color(color)
-{}
-
 rTextField & operator<<(rTextField &c,const FTGL_STRING &x);
 template<class T> rTextField & operator<<(rTextField &c,const T &x){
     tColoredString out;

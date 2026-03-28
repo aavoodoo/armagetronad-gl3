@@ -94,19 +94,6 @@ void rViewport::Perspective(REAL fov,REAL nnear,REAL ffar,REAL xshift){
     TranslateMatrix(xshift, 0.f, 0.f);
 #endif
 
-#if 0 // Z-Man's old and clumsy version
-    REAL ratio=currentScreensetting.aspect*(width*sr_screenWidth)/(height*sr_screenHeight);
-    // REAL udfov=360*atan(tan(M_PI*fov/360)/ratio)/M_PI;
-    REAL udfov=UpDownFOV(fov);
-    glMatrixMode(GL_PROJECTION);
-    gluPerspective(
-        udfov,
-        ratio,
-        nnear,
-        ffar
-    );
-#endif
-
 #endif
 }
 

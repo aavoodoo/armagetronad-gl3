@@ -166,8 +166,6 @@ public:
     virtual void TexCoord(REAL u, REAL v, REAL w) override;
     virtual void TexCoord(REAL u, REAL v, REAL w, REAL t) override;
 
-    virtual void TexVertex(REAL x, REAL y, REAL z, REAL u, REAL v) override;
-
     virtual void Color(REAL r, REAL g, REAL b) override;
     virtual void Color(REAL r, REAL g, REAL b, REAL a) override;
 
@@ -183,8 +181,6 @@ public:
     virtual void BeginQuadStrip() override;
     virtual void BeginTriangleFan() override;
     virtual void BeginPolygon() override;
-
-    virtual void Line(REAL x1, REAL y1, REAL z1, REAL x2, REAL y2, REAL z2) override;
 
     // Matrix operations
     virtual void ProjMatrix() override;
@@ -402,6 +398,9 @@ private:
 
     // Current color
     float currentColor_[4];
+
+    // Shadow-cached bound texture (avoids glGetIntegerv per query)
+    unsigned int boundTexture2D_ = 0;
 
     // Render context for shader effects
     rRenderContext renderContext_ = rRenderContext::Unknown;

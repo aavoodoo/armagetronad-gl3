@@ -4406,7 +4406,6 @@ void gCycleWallsRenderCache::RenderAll( eCamera const * camera, gCycle * cycle, 
 
     collector->Render(true, false);  // Render only lines
 
-    RenderEnd();
     sr_DepthOffset(false);
 
     // Render quads pass
@@ -4414,8 +4413,6 @@ void gCycleWallsRenderCache::RenderAll( eCamera const * camera, gCycle * cycle, 
         RenderEnableState(rCapability::Texture2D);
 
     collector->Render(false, true);  // Render only quads
-
-    RenderEnd();
 }
 
 void gCycleWallsRenderCache::RenderAll( eCamera const * camera, gCycle * cycle )
@@ -4995,6 +4992,19 @@ void gCycle::RenderName( const eCamera* cam ) {
         }
     }
 
+    if(doname) {
+        rTextField::SetBlendColor(tColor(1,1,1,alpha));
+        tColoredString name;
+        if(sg_displayColoredNameOverCycles)
+            name << *this->player;
+        else
+            name << this->player->GetName();
+        // Pass projected NDC position directly — no matrix push needed
+        DisplayText(xp, yp, rCHEIGHT_NORMAL, name, sr_fontCycleLabel, 0, 0);
+        rTextField::SetDefaultColor(tColor(1,1,1));
+    }
+
+    // Cycle cockpit still needs matrix setup for its own rendering
     ModelMatrix();
     PushMatrix();
     IdentityMatrix();
@@ -5004,16 +5014,6 @@ void gCycle::RenderName( const eCamera* cam ) {
     IdentityMatrix();
 
     TranslateMatrix(xp, yp, 0.);
-    if(doname) {
-        rTextField::SetBlendColor(tColor(1,1,1,alpha));
-        tColoredString name;
-        if(sg_displayColoredNameOverCycles)
-            name << *this->player;
-        else
-            name << this->player->GetName();
-        DisplayText(0, 0, rCHEIGHT_NORMAL, name, sr_fontCycleLabel, 0, 0);
-        rTextField::SetDefaultColor(tColor(1,1,1));
-    }
     static cCockpit cycleCockpit(cCockpit::VIEWPORT_CYCLE);
     cycleCockpit.SetCycle(*this);
     cycleCockpit.Render();

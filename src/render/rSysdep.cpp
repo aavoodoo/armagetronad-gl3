@@ -91,9 +91,8 @@ public:
         if (fence_)
         {
             RenderWaitFence(fence_);
-            RenderDeleteFence(fence_);
-            fence_ = nullptr;
         }
+        Delete();
     }
 
     void Delete()
@@ -117,7 +116,6 @@ private:
 static rFence & sr_GetFence()
 {
     static rFence fence;
-    fence.Set();
     return fence;
 }
 
@@ -1119,21 +1117,21 @@ bool sr_MotionBlurCore( REAL alpha, rTextureRenderTarget & blurTarget )
 
             RenderDisableState(GL_LIGHTING);
 
-            BeginQuads();
-            Color( 1,1,1,alpha );
+            {
+                uint8_t ca = static_cast<uint8_t>(alpha * 255.0f);
+                unsigned int texId = RenderGetBoundTexture2D();
 
-            TexCoord( 0, 0 );
-            Vertex( -1, -1 );
+                rVertex20 verts[4] = {
+                    rVertex20(-1, -1, 0, 255, 255, 255, ca, 0.0f, 0.0f),
+                    rVertex20( 1, -1, 0, 255, 255, 255, ca, maxu, 0.0f),
+                    rVertex20( 1,  1, 0, 255, 255, 255, ca, maxu, maxv),
+                    rVertex20(-1,  1, 0, 255, 255, 255, ca, 0.0f, maxv)
+                };
 
-            TexCoord( maxu, 0 );
-            Vertex( 1, -1 );
-
-            TexCoord( maxu, maxv );
-            Vertex( 1, 1 );
-
-            TexCoord( 0, maxv );
-            Vertex( -1, 1 );
-            RenderEnd();
+                rRenderStateKey state = rRenderStateKey::HUD(texId, rBlendMode::Alpha);
+                rRenderQueue::Instance().SubmitQuad(rRenderPhase::HUD, state, verts[0], verts[1], verts[2], verts[3]);
+                rRenderQueue::Instance().ExecutePhase(rRenderPhase::HUD);
+            }
 
             sr_CheckGLError();
 

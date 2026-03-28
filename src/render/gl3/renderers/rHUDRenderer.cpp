@@ -186,8 +186,6 @@ void rResetHUDProjection()
 void rHUDQuad(float x0, float y0, float x1, float y1,
               float r, float g, float b, float a)
 {
-    RenderEnd(true);
-
     uint8_t cr = static_cast<uint8_t>(r * 255.0f);
     uint8_t cg = static_cast<uint8_t>(g * 255.0f);
     uint8_t cb = static_cast<uint8_t>(b * 255.0f);
@@ -211,8 +209,6 @@ void rHUDTexturedQuad(float x0, float y0, float x1, float y1,
                       float u0, float v0, float u1, float v1,
                       float r, float g, float b, float a)
 {
-    RenderEnd(true);
-
     uint8_t cr = static_cast<uint8_t>(r * 255.0f);
     uint8_t cg = static_cast<uint8_t>(g * 255.0f);
     uint8_t cb = static_cast<uint8_t>(b * 255.0f);
@@ -237,8 +233,6 @@ void rHUDTexturedQuad(float x0, float y0, float x1, float y1,
 void rHUDLine(float x0, float y0, float x1, float y1,
               float r, float g, float b, float a)
 {
-    RenderEnd(true);
-
     uint8_t cr = static_cast<uint8_t>(r * 255.0f);
     uint8_t cg = static_cast<uint8_t>(g * 255.0f);
     uint8_t cb = static_cast<uint8_t>(b * 255.0f);

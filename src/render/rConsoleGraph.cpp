@@ -179,8 +179,6 @@ void rConsole::Render(){
             }
 
             DisplayText(0,centerMessageY,height,sr_centerString,sr_fontCenterMessage);
-            //std::cerr << "DisplayText(0," << centerMessageY << "," << (rCWIDTH_CON*4*fak) << "," << (rCHEIGHT_CON*4*fak) << "," <<sr_centerString << ");\n";
-            RenderEnd();
             rTextField::SetDefaultColor(tColor(1,1,1));
             sr_ResetRenderState(true);
         }
@@ -212,7 +210,6 @@ void rConsole::Render(){
 
             if( sr_alphaBlend && sr_chatLayer > 0 && predictBottom < out.GetTop() )
             {
-                RenderEnd();
                 // Semi-transparent background for message area
                 REAL bottom = predictBottom - .4*out.GetCHeight();
                 uint8_t chatA = static_cast<uint8_t>(sr_chatLayer * 255.0f);

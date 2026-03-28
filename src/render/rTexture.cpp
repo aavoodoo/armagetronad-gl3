@@ -793,8 +793,6 @@ void rISurfaceTexture::OnSelect( bool enforce )
 #ifndef DEDICATED
     if(sr_glOut)
     {
-        RenderEnd(true);
-
         int texmod=rTextureGroups::TextureMode[group_];
         if (enforce && texmod<0) texmod=GL_NEAREST_MIPMAP_NEAREST;
 
@@ -1116,15 +1114,15 @@ void rResourceTexture::Select() {
 #ifndef DEDICATED
     if(tex_) {
         tex_->Select();
-        // Override the actual tecture's settings
+        // Override the actual texture's settings
         if(repx_)
-            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_REPEAT);
+            RenderTexParameter(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_REPEAT);
         else
-            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
+            RenderTexParameter(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
         if(repy_)
-            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_REPEAT);
+            RenderTexParameter(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_REPEAT);
         else
-            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+            RenderTexParameter(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
     } else {
         tERR_WARN("Trying to select a resource texture that's not loaded");
     }

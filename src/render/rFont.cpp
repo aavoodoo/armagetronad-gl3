@@ -136,26 +136,14 @@ public:
             return;
         }
 
-        // Save and reset texture matrix to identity for font rendering
-        TexMatrix();
-        PushMatrix();
-        IdentityMatrix();
+        // Get current color for text rendering
+        float color[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+        RenderGetColor(color);
 
-        ModelMatrix();
-        PushMatrix();
-        TranslateMatrix(where.x, where.y, 0.);
-        ScaleMatrix(2./sr_screenWidth, 2./sr_screenHeight, 1.);
-        RenderEnableState(GL_TEXTURE_2D);
-        RenderEnableState(GL_BLEND);
-        RenderBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-
-        font->Render(str.c_str());
-
-        PopMatrix();
-
-        // Restore texture matrix
-        TexMatrix();
-        PopMatrix();
+        // Render as batched HUD geometry — pre-transform glyph pixels to NDC
+        float scaleX = 2.f / sr_screenWidth;
+        float scaleY = 2.f / sr_screenHeight;
+        font->RenderBatched(str.c_str(), where.x, where.y, scaleX, scaleY, color);
     }
 
     void BBox(std::string const &str, float height, tCoord where, float &l, float &b, float &r, float &t) {
@@ -281,63 +269,32 @@ void sr_RenderFontAtlas(void)
     if (mode == FontMode::SDF || mode == FontMode::LEGACY)
     {
         // Single channel: show as grayscale (R->RGB, 1->A)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_R, GL_RED);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_G, GL_RED);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_B, GL_RED);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_A, GL_ONE);
+        RenderTexParameter(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_R, GL_RED);
+        RenderTexParameter(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_G, GL_RED);
+        RenderTexParameter(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_B, GL_RED);
+        RenderTexParameter(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_A, GL_ONE);
     }
     else
     {
         // MSDF/MTSDF: show actual colors
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_R, GL_RED);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_G, GL_GREEN);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_B, GL_BLUE);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_A, GL_ONE);
+        RenderTexParameter(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_R, GL_RED);
+        RenderTexParameter(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_G, GL_GREEN);
+        RenderTexParameter(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_B, GL_BLUE);
+        RenderTexParameter(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_A, GL_ONE);
     }
 
     shader->SetUniform("uTexture", 0);
 
     // Draw atlas as a quad in bottom-left corner (50% of screen)
-    // Clip space coords: bottom-left corner = (-1, -1), use size of 1.0 in clip space (half screen)
-    float x0 = -1.0f, y0 = -1.0f;
-    float x1 = 0.0f, y1 = 0.0f;
+    unsigned int atlasTexId = RenderGetBoundTexture2D();
+    rVertex20 v0(-1.0f, -1.0f, 0, 255, 255, 255, 255, 0.0f, 0.0f);
+    rVertex20 v1( 0.0f, -1.0f, 0, 255, 255, 255, 255, 1.0f, 0.0f);
+    rVertex20 v2( 0.0f,  0.0f, 0, 255, 255, 255, 255, 1.0f, 1.0f);
+    rVertex20 v3(-1.0f,  0.0f, 0, 255, 255, 255, 255, 0.0f, 1.0f);
 
-    // Vertex data: x, y, u, v, r, g, b, a
-    float vertices[] = {
-        // Triangle 1
-        x0, y0, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, 1.0f,
-        x1, y0, 1.0f, 0.0f, 1.0f, 1.0f, 1.0f, 1.0f,
-        x1, y1, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f,
-        // Triangle 2
-        x0, y0, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, 1.0f,
-        x1, y1, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f,
-        x0, y1, 0.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f,
-    };
-
-    GLuint vao, vbo;
-    glGenVertexArrays(1, &vao);
-    glGenBuffers(1, &vbo);
-
-    glBindVertexArray(vao);
-    glBindBuffer(GL_ARRAY_BUFFER, vbo);
-    glBufferData(GL_ARRAY_BUFFER, sizeof(vertices), vertices, GL_STREAM_DRAW);
-
-    const int stride = 8 * sizeof(float);
-    // Position (location 0)
-    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, stride, (void*)0);
-    glEnableVertexAttribArray(0);
-    // Color (location 1)
-    glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, stride, (void*)(4 * sizeof(float)));
-    glEnableVertexAttribArray(1);
-    // TexCoord (location 2)
-    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, stride, (void*)(2 * sizeof(float)));
-    glEnableVertexAttribArray(2);
-
-    glDrawArrays(GL_TRIANGLES, 0, 6);
-
-    glBindVertexArray(0);
-    glDeleteBuffers(1, &vbo);
-    glDeleteVertexArrays(1, &vao);
+    rRenderStateKey state = rRenderStateKey::HUD(atlasTexId, rBlendMode::Alpha);
+    rRenderQueue::Instance().SubmitQuad(rRenderPhase::HUD, state, v0, v1, v2, v3);
+    rRenderQueue::Instance().ExecutePhase(rRenderPhase::HUD);
 
     RenderEnableState(GL_DEPTH_TEST);
 }
@@ -803,114 +760,5 @@ float rTextField::GetTextLengthRaw (FTGL_STRING const &str, float height, bool u
     return sr_Font.GetWidth(str, height); //TODO: Implement all the rest!
 }
 
-//! @param m_size the size of the font to be used
-//! @param m_pos  the top-left corner of the font
-//! @param width  the width to be wrapped at
-rTextBox::rTextBox(float size, tCoord const &pos, float width) :
-        m_size  (size ),
-        m_pos   (pos  ),
-        m_width (width)
-{}
-
-void rTextBox::Render(void) const {
-    for(std::vector<item>::const_iterator i = m_items.begin(); i != m_items.end(); ++i) {
-        i->Render();
-    }
-}
-
-void rTextBox::item::Render(void) const {
-    m_color.Apply();
-    sr_Font.Render(m_text, m_size, m_pos);
-}
-
-void rTextBox::SetText(tString const &utf8str) {
-    STRING_TO_FTGL( utf8str, str );
-    typedef std::pair<tColor, FTGL_STRING> colorText;
-    typedef std::vector<colorText> line;
-    typedef std::vector<line> lineVector;
-    lineVector lines;
-    lines.push_back(line());
-    lines.back().push_back(colorText(rColor(1.,1.,1.,1.), FTGL_STRING()));
-    for(FTGL_STRING::const_iterator c = str.begin(); c != str.end(); ++c) {
-        if(*c == '\n') {
-            lines.push_back(line());
-            lines.back().push_back(colorText(rColor(1.,1.,1.,1.), FTGL_STRING()));
-            continue;
-        }
-        if(*c == '0' && (c+1) != str.end() && c[1] == 'x') {
-            bool end=false;
-            for(int i = 2; i < 8; ++i) {
-                if((c+i) == str.end()) {
-                    end=true;
-                    break;
-                }
-                if(!end) {
-                    tColor color = tColor( &(*c) );
-                    lines.back().push_back(colorText(color, FTGL_STRING()));
-                    c+=8;
-                    break;
-                }
-            }
-        }
-        lines.back().back().second += *c;
-    }
-    float y=m_pos.y;
-    for(lineVector::iterator l=lines.begin(); l != lines.end(); ++l) {
-        float currentX=m_pos.x;
-        for(line::iterator i=l->begin(); i != l->end(); ++i) {
-            float const targetWidth = m_width - currentX + m_pos.x;
-            {
-                float width;
-                //see if it fits
-                if((width = sr_Font.GetWidth(i->second, m_size)) < targetWidth) {
-                    m_items.push_back(item(tCoord(currentX, y), m_size, i->second, i->first));
-                    currentX += width;
-                    continue;
-                }
-            }
-            //ok, it doesn't, see where we have to break it
-            while (!i->second.empty()) {
-                size_t length = i->second.size();
-                size_t biggest = 0; // biggest found length that would fit, if it had to
-                size_t smallest = i->second.size(); // smallest tested length that doesn't fit
-                float smallstep = false; // do 1-char steps now?
-                while (biggest+1 < smallest) {
-                    FTGL_STRING checkedString = i->second.substr(0, length);
-                    float width = sr_Font.GetWidth(checkedString, m_size);
-                    if(smallstep) {
-                        if(width > targetWidth) {
-                            length--;
-                            smallest = length;
-                        } else {
-                            length++;
-                            biggest = length;
-                        }
-                    } else {
-                        float ratio = width / targetWidth;
-                        size_t newpos = static_cast<int>(length / ratio);
-                        if (newpos > i->second.size()) newpos = i->second.size();
-                        if(newpos >= smallest || newpos <= biggest) {
-                            smallstep = true;
-                        }
-                        if(width > targetWidth) {
-                            smallest = newpos;
-                        } else {
-                            biggest = newpos;
-                        }
-                        length = newpos;
-                    }
-                }
-                size_t pos;
-                for(pos = biggest; !isspace(i->second[pos]); --pos) ;
-                if(pos == 0) pos = biggest; //the word won't fit
-                m_items.push_back(item(tCoord(currentX, y), m_size, i->second.substr(0, pos), i->first));
-                currentX = m_pos.x;
-                y -= m_size;
-                i->second = i->second.substr(pos + 1);
-            }
-        }
-        y -= m_size;
-    }
-}
 
 #endif

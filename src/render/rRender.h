@@ -53,9 +53,6 @@ public:
     virtual void TexCoord(REAL u, REAL v, REAL w)         = 0;
     virtual void TexCoord(REAL u, REAL v, REAL w, REAL t) = 0;
 
-    virtual void TexVertex(REAL x, REAL y, REAL z,
-                           REAL u, REAL v);
-
     virtual void Color(REAL r, REAL g, REAL b)        = 0;
     virtual void Color(REAL r, REAL g, REAL b,REAL a) = 0;
 
@@ -85,10 +82,6 @@ public:
     virtual void BeginTriangleFan()    = 0;
     virtual void BeginLineLoop()      = 0;
     virtual void BeginPolygon()       = 0;
-
-    virtual void Line(REAL x1, REAL y1, REAL z1,
-                      REAL x2, REAL y2, REAL z2);
-
 
     virtual void ProjMatrix()     = 0;
     virtual void ModelMatrix()    = 0;
@@ -309,11 +302,6 @@ inline void TexCoord(REAL u, REAL v, REAL w, REAL t){
     renderer->TexCoord(u,v,w,t);
 }
 
-inline void TexVertex(REAL x, REAL y, REAL z,
-                      REAL u, REAL v){
-    renderer->TexVertex(x,y,z,u,v);
-}
-
 inline void Color(REAL r, REAL g, REAL b){
     renderer->Color(r,g,b);
 }
@@ -382,13 +370,6 @@ inline void BeginTriangleFan(){
 inline void BeginPolygon(){
     renderer->BeginPolygon();
 }
-
-
-inline void Line(REAL x1, REAL y1, REAL z1,
-                 REAL x2, REAL y2, REAL z2){
-    renderer->Line(x1,y1,z1,x2,y2,z2);
-}
-
 
 
 inline void ProjMatrix(){
@@ -810,7 +791,7 @@ inline void RenderFramebufferRenderbuffer(unsigned int attachment, unsigned int 
 }
 
 inline bool RenderCheckFramebufferStatus(){
-    return renderer ? renderer->CheckFramebufferStatus() : false;
+    return renderer ? renderer->CheckFramebufferStatus() : true;
 }
 
 // Fence sync wrappers (S12.0)

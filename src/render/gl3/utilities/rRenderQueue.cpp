@@ -44,8 +44,8 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 void rRemapVerticesToFullscreen(rVertex20* verts, size_t count)
 {
 #ifndef DEDICATED
-    GLint vp[4];
-    glGetIntegerv(GL_VIEWPORT, vp);
+    int vp[4];
+    RenderGetViewport(vp);
     float fx = float(vp[0]) / sr_screenWidth;
     float fy = float(vp[1]) / sr_screenHeight;
     float fw = float(vp[2]) / sr_screenWidth;
