@@ -155,6 +155,10 @@ void gl3Renderer::UpdateUBOs()
     perFrame.uResolution[0] = static_cast<float>(sr_screenWidth);
     perFrame.uResolution[1] = static_cast<float>(sr_screenHeight);
     perFrame.uRenderContext = static_cast<int>(renderContext_);
+    perFrame.uArenaBoundsLow[0] = arenaBoundsLow_[0];
+    perFrame.uArenaBoundsLow[1] = arenaBoundsLow_[1];
+    perFrame.uArenaBoundsHigh[0] = arenaBoundsHigh_[0];
+    perFrame.uArenaBoundsHigh[1] = arenaBoundsHigh_[1];
 
     // Upload PerFrameUniforms
     if (perFrameUBO_ == 0)
@@ -276,6 +280,18 @@ void gl3Renderer::PrepareForDraw()
                 return;
             }
 
+            // Create 1x1 white fallback texture for unit 0 when texturing is disabled.
+            // macOS's GL driver validates all active samplers even in unexecuted branches,
+            // so we need a valid texture bound at all times to silence the warning.
+            GLuint dummy = 0;
+            glGenTextures(1, &dummy);
+            glBindTexture(GL_TEXTURE_2D, dummy);
+            const unsigned char white[4] = {255, 255, 255, 255};
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, white);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            dummyTextureID_ = dummy;
+
             // Store atomically (release semantics ensure all GL calls complete before visible)
             perFrameUBO_.store(perFrame, std::memory_order_release);
             lightingUBO_.store(lighting, std::memory_order_release);
@@ -355,12 +371,13 @@ void gl3Renderer::PrepareForDraw()
             shader->SetUniform("uAlphaFunc", alphaFunc_);
             ClearUniformDirty(DIRTY_ALPHA_TEST);
         }
-        // Texture sampler also needs individual uniform
-        if (textureEnabled_)
-        {
-            glActiveTexture(GL_TEXTURE0);
-            shader->SetUniform("uTexture", 0);
-        }
+        // Always bind a texture to unit 0: real texture when enabled, dummy fallback otherwise.
+        // macOS's GL driver warns when a sampler uniform has no valid texture bound,
+        // even in unexecuted shader branches.
+        glActiveTexture(GL_TEXTURE0);
+        if (!textureEnabled_ && dummyTextureID_ != 0)
+            glBindTexture(GL_TEXTURE_2D, dummyTextureID_);
+        shader->SetUniform("uTexture", 0);
         return;  // Skip individual uniform uploads for data in UBOs
     }
 
@@ -436,12 +453,11 @@ void gl3Renderer::PrepareForDraw()
     shader->SetUniform("uArenaBoundsLow", arenaBoundsLow_[0], arenaBoundsLow_[1]);
     shader->SetUniform("uArenaBoundsHigh", arenaBoundsHigh_[0], arenaBoundsHigh_[1]);
 
-    // Set texture sampler when texturing is enabled
-    if (textureEnabled_)
-    {
-        glActiveTexture(GL_TEXTURE0);
-        shader->SetUniform("uTexture", 0); // Texture unit 0
-    }
+    // Always bind a texture to unit 0 (real or dummy fallback — see UBO path comment)
+    glActiveTexture(GL_TEXTURE0);
+    if (!textureEnabled_ && dummyTextureID_ != 0)
+        glBindTexture(GL_TEXTURE_2D, dummyTextureID_);
+    shader->SetUniform("uTexture", 0);
 
     // Color material state (always set, used by lighting path)
     if (IsUniformDirty(DIRTY_COLOR_MATERIAL))
@@ -521,7 +537,11 @@ void gl3Renderer::SetLightingEnabled(bool enabled)
 
 void gl3Renderer::SetRenderContext(rRenderContext context)
 {
-    renderContext_ = context;
+    if (renderContext_ != context)
+    {
+        renderContext_ = context;
+        ubosDirty_ = true;  // Context is in the PerFrame UBO — must re-upload
+    }
 }
 
 void gl3Renderer::SetArenaBounds(float lowX, float lowY, float highX, float highY)
@@ -530,6 +550,7 @@ void gl3Renderer::SetArenaBounds(float lowX, float lowY, float highX, float high
     arenaBoundsLow_[1] = lowY;
     arenaBoundsHigh_[0] = highX;
     arenaBoundsHigh_[1] = highY;
+    ubosDirty_ = true;
 }
 
 void gl3Renderer::InvalidateShaderCache()

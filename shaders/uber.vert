@@ -11,7 +11,10 @@ layout(std140) uniform PerFrameData
     float _pad0;            // offset 244 - padding (vec2 requires 8-byte alignment)
     vec2 uResolution;       // offset 248 - Screen resolution
     int uRenderContext;     // offset 256 - Render context ID
-    // Total: 272 bytes (aligned)
+    // (4 bytes implicit padding to align next vec2 to offset 264)
+    vec2 uArenaBoundsLow;  // offset 264 - Arena lower bound (world XY)
+    vec2 uArenaBoundsHigh; // offset 272 - Arena upper bound (world XY)
+    // Total: 288 bytes (aligned)
     // Render context values: 0=Unknown, 1=TitleScreen, 2=Menu, 3=Game3D,
     // 4=Sky, 5=Floor, 6=RimWalls, 7=PlayerWalls, 8=Cycles, 9=Zones, 10=Effects, 11=HUD
 };

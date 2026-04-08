@@ -62,8 +62,11 @@ struct alignas(16) PerFrameUniforms
     float _pad0;                             //! padding: offset 244 (vec2 needs 8-byte alignment)
     float uResolution[2];                    //! vec2: offset 248 (8 bytes)
     int   uRenderContext;                    //! int: offset 256
-    int   _pad1[3];                          //! padding: offset 260 (align struct to 272 bytes)
-    // Total: 272 bytes aligned
+    int   _pad1;                             //! padding: offset 260 (align next vec2 to 264)
+    float uArenaBoundsLow[2];               //! vec2: offset 264 - Arena lower bound (world XY)
+    float uArenaBoundsHigh[2];              //! vec2: offset 272 - Arena upper bound (world XY)
+    float _pad2[2];                          //! padding: offset 280 (align struct to 288 bytes)
+    // Total: 288 bytes aligned
     // NOTE: Per-batch flags (uUseLighting, uUseTexture, etc.) are NOT in UBO
 };
 
@@ -493,6 +496,8 @@ private:
     std::once_flag uboInitFlag_;                //! Thread-safe one-time UBO init
     bool ubosDirty_ = true;                     //! Track if UBOs need upload
     bool useUBOs_ = false;                      //! Enable/disable UBO usage (fallback to individual uniforms)
+
+    GLuint dummyTextureID_ = 0;                 //! 1x1 white texture bound to unit 0 when texturing is off (silences macOS sampler warnings)
 
     //! Update UBOs with current state
     void UpdateUBOs();
