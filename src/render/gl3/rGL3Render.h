@@ -365,6 +365,7 @@ private:
     bool lightingEnabled_;
     bool colorMaterialEnabled_;
     bool alphaTestEnabled_;
+    bool lineSmoothEnabled_;
     float alphaRef_;
     int alphaFunc_;
 

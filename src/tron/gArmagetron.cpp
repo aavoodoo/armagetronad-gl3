@@ -71,6 +71,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "eLadderLog.h"
 #ifndef DEDICATED
 #include "rRender.h"
+#include "rFont.h"
 #include "rSDL.h"
 // SDL_syswm.h - only needed for SDL2, SDL3 includes it via SDL.h
 #ifndef HAVE_SDL3
@@ -476,6 +477,7 @@ void cleanup(eGrid *grid){
         sr_ExitDisplay();
 
 #ifndef DEDICATED
+        sr_ReloadFont();
         sr_RendererCleanup();
 #endif
 
@@ -650,9 +652,6 @@ struct SDLSoundCleanup
 }
 
 int main(int argc,char **argv){
-    //std::cout << "enter\n";
-    //  net_test();
-
     bool dedicatedServer = false;
 
     //  std::cout << "Running " << argv[0] << "...\n";
@@ -869,6 +868,7 @@ int main(int argc,char **argv){
 #ifdef HAVE_GLEW
                     // initialize GLEW
                     {
+                        glewExperimental = GL_TRUE;
                         GLenum err = glewInit();
                         if (GLEW_OK != err)
                         {
@@ -927,6 +927,7 @@ int main(int argc,char **argv){
                 }
 
                 sr_ExitDisplay();
+                sr_ReloadFont();  // Clear fonts before renderer/SDL teardown
                 sr_RendererCleanup();
 
                 //std::cout << "exit\n";

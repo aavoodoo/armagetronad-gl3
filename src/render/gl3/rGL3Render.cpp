@@ -60,6 +60,7 @@ gl3Renderer::gl3Renderer()
     , lightingEnabled_(false)
     , colorMaterialEnabled_(false)
     , alphaTestEnabled_(false)
+    , lineSmoothEnabled_(false)
     , alphaRef_(0.0f)
     , alphaFunc_(GL_ALWAYS)
 {
@@ -570,9 +571,10 @@ void gl3Renderer::InvalidateShaderCache()
 bool gl3Renderer::CheckContextLost()
 {
     #ifndef DEDICATED
-    // Check for context reset (requires GL_ARB_robustness extension)
-    // On desktop GL, this is usually only available with robustness context
-    // On mobile/ES, this is more commonly available
+    // Check for context reset (requires GL_ARB_robustness or GL 4.5+)
+    // Not available on macOS (max GL 4.1), so guard the call
+    if (!glGetGraphicsResetStatus)
+        return contextLost_;
     GLenum status = glGetGraphicsResetStatus();
     if (status != GL_NO_ERROR)
     {
@@ -1457,12 +1459,20 @@ bool gl3Renderer::IsEnabled(int capability)
     if (capability == GL_LIGHT1) return lights_[1].enabled;
     if (capability == GL_ALPHA_TEST) return alphaTestEnabled_;
     if (capability == GL_COLOR_MATERIAL) return colorMaterialEnabled_;
+    if (capability == GL_LINE_SMOOTH) return lineSmoothEnabled_;
     return glIsEnabled(capability) == GL_TRUE;
 }
 
 // Hints
 void gl3Renderer::Hint(int target, int mode)
 {
+    // Deprecated hints in Core Profile — skip to avoid GL_INVALID_ENUM
+    if (target == GL_LINE_SMOOTH_HINT ||
+        target == 0x0C50 ||  // GL_PERSPECTIVE_CORRECTION_HINT
+        target == 0x0C51 ||  // GL_POINT_SMOOTH_HINT
+        target == 0x0C53 ||  // GL_POLYGON_SMOOTH_HINT
+        target == 0x0C54)    // GL_FOG_HINT
+        return;
     glHint(target, mode);
 }
 
@@ -1813,6 +1823,15 @@ void gl3Renderer::SetCapabilityState(int capability, bool enabled)
     {
         colorMaterialEnabled_ = enabled;
         MarkUniformsDirty(DIRTY_COLOR_MATERIAL);
+    }
+    else if (capability == GL_LINE_SMOOTH)
+    {
+        // GL_LINE_SMOOTH is deprecated in Core Profile — track state but make no GL call
+        lineSmoothEnabled_ = enabled;
+    }
+    else if (capability >= 0x0C60 && capability <= 0x0C63)
+    {
+        // GL_TEXTURE_GEN_S/T/R/Q — deprecated in Core Profile, ignore
     }
     else if (capability >= GL_CLIP_PLANE0 && capability < GL_CLIP_PLANE0 + GL3_MAX_CLIP_PLANES)
     {

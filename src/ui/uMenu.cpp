@@ -923,7 +923,7 @@ bool uMenuItemString::Event(SDL_Event &e){
 
 #if defined (MACOSX)
         // For moving over/deleting words
-        if (mod & SDL_SDL_KMOD_ALT) {
+        if (mod & SDL_KMOD_ALT) {
             if (sym == SDLK_LEFT) {
                 moveWordLeft = true;
             }
@@ -938,7 +938,7 @@ bool uMenuItemString::Event(SDL_Event &e){
             }
         }
         // For moving to extremes of the line
-        else if (mod & SDL_SDL_KMOD_GUI) {
+        else if (mod & SDL_KMOD_GUI) {
             if (sym == SDLK_LEFT) {
                 moveBeginning = true;
             }

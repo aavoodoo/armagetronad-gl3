@@ -41,6 +41,7 @@ stb_truetype based font implementation
 #include "rMSDF.h"
 #include "rMatrixStack.h"
 #include "rRenderStateCache.h"
+#include "rSDL.h"
 #include "tDirectories.h"
 #include "tBackgroundProcess.h"
 
@@ -93,11 +94,32 @@ rFontSTB::rFontSTB()
 
 rFontSTB::~rFontSTB()
 {
-    ReleaseFontBuffers();
-    if (textureId_ != 0)
+    // Wait for all background glyph generation threads to finish before
+    // destroying the mutexes they hold raw pointers to.
+    try
     {
-        glDeleteTextures(1, &textureId_);
+        std::unique_lock<std::mutex> lock(inFlightMutex_);
+        inFlightCV_.wait(lock, [this]{ return glyphsInFlight_.empty(); });
     }
+    catch (...)
+    {
+        // Mutex may be invalid during static destruction — safe to ignore
+    }
+
+    // Guard GL calls: on some exit paths (tCleanQuit) SDL_Quit() has already
+    // destroyed the GL context before static destructors run. Calling GL
+    // functions on a dead context makes macOS OpenGL lock an invalid mutex.
+    // SDL_GL_GetCurrentContext() returns null when no context is current.
+    if (SDL_GL_GetCurrentContext() != nullptr)
+    {
+        ReleaseFontBuffers();
+        if (textureId_ != 0)
+        {
+            glDeleteTextures(1, &textureId_);
+        }
+    }
+    textureId_ = 0;
+
     delete static_cast<stbtt_fontinfo*>(fontInfo_);
 }
 
@@ -607,6 +629,14 @@ bool rFontSTB::LoadMSDFGlyph(unsigned int codepoint)
                 std::lock_guard<std::mutex> lock(self->pendingGlyphsMutex_);
                 self->pendingGlyphs_.push_back(std::move(pg));
             }
+
+            // Remove from in-flight set and signal destructor if now empty
+            {
+                std::lock_guard<std::mutex> lock(self->inFlightMutex_);
+                self->glyphsInFlight_.erase(codepoint);
+                if (self->glyphsInFlight_.empty())
+                    self->inFlightCV_.notify_all();
+            }
         });
 
         return false;  // Glyph not ready yet, will be available next frame
@@ -729,10 +759,12 @@ void rFontSTB::ProcessPendingGlyphs()
 
     for (auto& pg : pending)
     {
-        // Remove from in-flight set
+        // Remove from in-flight set and notify destructor if now empty
         {
             std::lock_guard<std::mutex> lock(inFlightMutex_);
             glyphsInFlight_.erase(pg.codepoint);
+            if (glyphsInFlight_.empty())
+                inFlightCV_.notify_all();
         }
 
         // Pack into atlas and upload

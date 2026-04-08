@@ -178,13 +178,18 @@ static bool se_SoundInitPrepare()
 
 #ifndef DEDICATED
 static unsigned int locks;
-static std::mutex soundMutex;  // SDL3: SDL_LockAudio/SDL_UnlockAudio removed, use mutex
+// Function-local static: constructed on first use, destroyed after all other
+// statics — prevents use-after-destroy when eLegacyWavData objects destruct.
+static std::mutex& GetSoundMutex() {
+    static std::mutex soundMutex;
+    return soundMutex;
+}
 #endif
 
 void se_SoundLock(){
 #ifndef DEDICATED
     if (!locks)
-        soundMutex.lock();
+        GetSoundMutex().lock();
     locks++;
 #endif
 }
@@ -193,7 +198,7 @@ void se_SoundUnlock(){
 #ifndef DEDICATED
     locks--;
     if (!locks)
-        soundMutex.unlock();
+        GetSoundMutex().unlock();
 #endif
 }
 
@@ -367,7 +372,13 @@ void eLegacyWavData::UnloadAll(){
 
 eLegacyWavData::~eLegacyWavData(){
 #ifndef DEDICATED
-    Unload();
+    // Don't call Unload() here: it acquires soundMutex which may already be
+    // destroyed during static destruction. The audio device is shut down before
+    // static destructors run, so no audio thread is accessing 'data' at this
+    // point. The vector/member destructors clean up data automatically.
+    loadError = false;
+    samples = 0;
+    // data cleared by vector destructor
 #endif
 }
 

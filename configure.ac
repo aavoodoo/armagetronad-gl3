@@ -974,7 +974,7 @@ PKG_CHECK_MODULES(PROTOBUF, protobuf >= 2.4.0,,
 # a ton of duplicate flags that would slow the compilation output down.
 # Only add each option once.
 for flag in ${PROTOBUF_CFLAGS}; do
-	if [[[ "${CXXFLAGS}" != *"${flag}"* ]]]; then
+	if [[[ "${CPPFLAGS}" != *"${flag}"* ]]]; then
 		# echo ${flag}
 		CPPFLAGS="${flag} ${CPPFLAGS}"
 	fi

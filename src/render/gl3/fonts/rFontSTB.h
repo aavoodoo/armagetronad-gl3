@@ -39,6 +39,7 @@ stb_truetype based font implementation
 #include <memory>
 #include <cstdint>
 #include <mutex>
+#include <condition_variable>
 #include <atomic>
 
 //! Font rendering mode
@@ -153,6 +154,7 @@ private:
     // Glyphs currently being generated (to avoid duplicate work)
     std::unordered_set<unsigned int> glyphsInFlight_;
     mutable std::mutex inFlightMutex_;
+    std::condition_variable inFlightCV_;  //!< Signalled when glyphsInFlight_ becomes empty
 
     // Kerning cache (key = (left << 32) | right for full Unicode support)
     std::unordered_map<uint64_t, float> kerningCache_;

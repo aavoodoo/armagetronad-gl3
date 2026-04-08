@@ -489,14 +489,9 @@ bool rRenderStateCache::SetEnabled(int capability, bool enabled)
         return changed;
     }
 
-    // Don't cache GL_TEXTURE_2D — too many direct glEnable/glDisable calls
-    // throughout the codebase cause the cache to desync.
+    // GL_TEXTURE_2D enable/disable is deprecated in Core Profile — no-op
     if (capability == GL_TEXTURE_2D)
     {
-        if (enabled)
-            glEnable(GL_TEXTURE_2D);
-        else
-            glDisable(GL_TEXTURE_2D);
         return true;
     }
 
