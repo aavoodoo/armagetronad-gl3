@@ -231,7 +231,8 @@ void rRenderQueue::ApplyPhaseState(rRenderPhase phase)
     // reset the viewport and matrices before executing HUD geometry.
     if (phase == rRenderPhase::HUD)
     {
-        glViewport(0, 0, sr_screenWidth, sr_screenHeight);
+        // Use state cache so GetViewport() stays in sync for HUD widgets
+        cache.SetViewport(0, 0, sr_screenWidth, sr_screenHeight);
         ModelMatrix();
         IdentityMatrix();
         ProjMatrix();

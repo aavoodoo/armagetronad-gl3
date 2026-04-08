@@ -1066,7 +1066,9 @@ void gl3Renderer::ColorMask(bool r, bool g, bool b, bool a)
 void gl3Renderer::Viewport(int x, int y, int width, int height)
 {
     End(true);
-    glViewport(x, y, width, height);
+    // Route through state cache (which calls glViewport and deduplicates)
+    // and keep our own cached copy in sync so GetViewport() works
+    rRenderStateCache::Instance().SetViewport(x, y, width, height);
     cachedViewport_[0] = x;
     cachedViewport_[1] = y;
     cachedViewport_[2] = width;
@@ -1763,14 +1765,17 @@ void gl3Renderer::MarkMatrixDirty()
     if (currentStack_ == &projectionStack_)
     {
         MarkUniformsDirty(DIRTY_MVP | DIRTY_PROJECTION);
+        ubosDirty_ = true;  // Matrix changes must re-upload UBOs (MVP/ModelView/NormalMatrix)
     }
     else if (currentStack_ == &modelviewStack_)
     {
         MarkUniformsDirty(DIRTY_MVP | DIRTY_MODELVIEW);
+        ubosDirty_ = true;  // Matrix changes must re-upload UBOs (MVP/ModelView/NormalMatrix)
     }
     else if (currentStack_ == &textureStack_)
     {
         MarkUniformsDirty(DIRTY_TEX_MATRIX);
+        ubosDirty_ = true;  // Texture matrix is also in the UBO
     }
 }
 
